@@ -93,7 +93,8 @@ function onAudioMessage(m) {
         app.pat = app.playPat;
         renderAll();
       }
-    } else if (!m.playing) { app.playOrd = -1; app.playPat = -1; }
+    } else if (m.playing === 2) { app.playOrd = -1; app.playPat = m.pat; }
+    else { app.playOrd = -1; app.playPat = -1; }
     emit('onPos');
   } else if (m.type === 'levels') {
     emit('onLevels', m);
@@ -103,7 +104,6 @@ function onAudioMessage(m) {
 // play the current pattern (PAT) or the playlist from the selected position (SONG)
 export function play(fromRow = false) {
   if (app.mode === 'pat') {
-    app.playPat = app.pat;
     audio.cmd({ type: 'playpat', pat: app.pat, row: fromRow ? app.row : 0 });
   } else {
     audio.cmd({ type: 'play', mode: 1, ord: app.ord, row: fromRow ? app.row : 0 });

@@ -11,7 +11,7 @@ class MsxTrackProcessor extends AudioWorkletProcessor {
     this.synth.onFrame = (e) => {
       if (e.rowFlag) {
         e.rowFlag = 0;
-        this.port.postMessage({ type: 'pos', ord: e.playing === 2 ? -1 : e.dispOrd, row: e.dispRow, playing: e.playing });
+        this.port.postMessage({ type: 'pos', ord: e.playing === 2 ? -1 : e.dispOrd, pat: e.playing === 2 ? this.loopPat : -1, row: e.dispRow, playing: e.playing });
       }
       if (++this.frames % 2 === 0) {
         this.port.postMessage({
@@ -29,7 +29,7 @@ class MsxTrackProcessor extends AudioWorkletProcessor {
     switch (m.type) {
       case 'song': this.synth.setSong(m.data); break;
       case 'play': e.playStart(m.mode, m.ord, m.row); this.port.postMessage({ type: 'pos', ord: m.ord, row: m.row, playing: m.mode }); break;
-      case 'playpat': e.playPattern(m.pat, m.row); this.port.postMessage({ type: 'pos', ord: -1, row: m.row, playing: 2 }); break;
+      case 'playpat': this.loopPat = m.pat; e.playPattern(m.pat, m.row); this.port.postMessage({ type: 'pos', ord: -1, pat: m.pat, row: m.row, playing: 2 }); break;
       case 'mix': this.synth.psg.setMix(m.gain, m.pan); break;
       case 'stop': e.playStop(); this.port.postMessage({ type: 'pos', ord: e.ordpos, row: e.row, playing: 0 }); break;
       case 'jam': e.jam(m.ch, m.note, m.iv, m.fl, m.par, m.cut); break;
