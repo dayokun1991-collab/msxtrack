@@ -21,7 +21,7 @@ export const FX = [
 export const COL_HINTS = [
   '<b>Note</b> — piano keys Z…M / Q…P, <b>1</b> note off, <b>[ ]</b> octave, <b>, .</b> instrument, <b>Delete</b> clears.',
   '<b>Instrument</b> 1–F for this note (0 = keep the previous one).',
-  '<b>Volume</b> 0–F for this note (Delete = keep the channel volume).',
+  '<b>Volume</b> 0–F. A note with an instrument starts at full volume (F) unless you set one here.',
   '<b>Effect</b> — type 0–F, then two digits.',
 ];
 

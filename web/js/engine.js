@@ -145,7 +145,7 @@ export class Engine {
   }
 
   applyCell(c, note, iv, fl, par) {
-    if (iv & 0xf0) this.setInstr(c, iv >> 4);
+    if (iv & 0xf0) { this.setInstr(c, iv >> 4); c.vol = 15; }   // full volume unless the cell says
     if (fl & 0x80) c.vol = iv & 15;
     if (note && note !== NOTE_OFF) c.fx = 0xff;
     if (fl & 0x40) this.applyFx(c, fl & 15, par);

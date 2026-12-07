@@ -224,6 +224,7 @@ apply_cell:
         rrca
         rrca
         call set_instr
+        ld (ix+C_VOL),15        ; a new instrument starts at full volume
 ac_noins:
         bit 7,b
         jr z,ac_novol

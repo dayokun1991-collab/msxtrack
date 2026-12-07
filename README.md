@@ -113,6 +113,11 @@ the effect column it names the effect you are on, for example
 Effects 0–4 and A keep running on the following rows until `000` or a new
 note.
 
+**Volume:** a note with an instrument number starts at full volume (F)
+unless its volume column sets another value. A cell with only a volume
+changes the volume of the note that is playing, so a fade-out at the end of
+a song no longer carries over into the loop.
+
 ### Instruments and sound effects (F3)
 
 ![Instrument editor](docs/screen_ins.png)

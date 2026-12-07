@@ -522,6 +522,7 @@ mtk_apply_cell:
         rrca
         rrca
         call mtk_set_instr
+        ld (ix+mtk_C_VOL),15        ; a new instrument starts at full volume
 mtk_ac_noins:
         bit 7,b
         jr z,mtk_ac_novol
