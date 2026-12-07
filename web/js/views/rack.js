@@ -129,11 +129,10 @@ function retune(ch, note) {
       const c = app.song.getCell(p, r, ch.voice);
       if (c.note === old && insOf[r] === ch.ins) { c.note = note; app.song.setCell(p, r, ch.voice, c); }
     }
+    ch.note = note;
   });
-  ch.note = note;
   saveUI();
   jam(note, ch.voice, 12, ch.ins);
-  render();
 }
 
 // moving a channel to another voice moves its notes in every pattern
@@ -153,20 +152,48 @@ rows.addEventListener('change', (e) => {
         }
       }
     }
+    ch.voice = to;
   });
-  ch.voice = to;
   saveUI();
   showStatus(`${app.song.insName(ch.ins)} now plays on voice ${VOICES[to]}`);
 });
 
-$('rk-add').onclick = () => {
+// Give a rack line another instrument (an instrument dropped on it): its
+// steps stay and play the new sound in every pattern.
+export function setChannelIns(i, ins) {
+  const ch = app.rack[i];
+  if (!ch || ch.ins === ins) return;
+  const old = ch.ins, v = ch.voice, s = app.song;
+  const twin = app.rack.findIndex((c, k) => k !== i && c.voice === v && c.ins === ins);
+  edit(() => {
+    for (let p = 0; p < MAXPAT; p++) {
+      if (s.patternEmpty(p)) continue;
+      const insOf = voiceInstruments(p, v);
+      for (let r = 0; r < s.patlen; r++) {
+        const c = s.getCell(p, r, v);
+        const note = c.note && c.note < 97;
+        if ((note && insOf[r] === old) || c.ins === old) { c.ins = ins; s.setCell(p, r, v, c); }
+      }
+    }
+    ch.ins = ins;
+    if (twin >= 0) app.rack.splice(i, 1);    // the same instrument on the same voice: one line
+  });
+  saveUI();
+  app.ins = ins;
+  showStatus(`${s.insName(old) || 'The line'} → ${s.insName(ins)}${twin >= 0 ? ' (joined with its other line)' : ''}`);
+  jam(ch.note, v, 12, ins);
+}
+
+// a new rack line for an instrument, on the least used voice
+export function addChannel(ins) {
   const used = [0, 0, 0];
   app.rack.forEach((c) => used[c.voice]++);
   const voice = used.indexOf(Math.min(...used));
-  app.rack.push({ ins: app.ins, voice, note: (app.octave) * 12 + 1 });
+  edit(() => { app.rack.push({ ins, voice, note: (app.octave) * 12 + 1 }); });
   saveUI();
-  render();
-  showStatus(`${app.song.insName(app.ins)} added on voice ${VOICES[voice]}`);
-};
+  showStatus(`${app.song.insName(ins)} added on voice ${VOICES[voice]}`);
+}
+
+$('rk-add').onclick = () => addChannel(app.ins);
 
 registerView({ render, onPos, onInsChanged: render });

@@ -5,6 +5,7 @@ import {
   loadSong, fetchSong, confirmDiscard, showStatus,
 } from '../core.js';
 import { setIns } from './instrument.js';
+import { setChannelIns, addChannel } from './rack.js';
 
 function render() {
   const s = app.song;
@@ -39,17 +40,68 @@ function renderPatList() {
   $('pat-list').innerHTML = h;
 }
 
+let dragged = false;
 $('ins-list').addEventListener('click', (e) => {
   const b = e.target.closest('button');
-  if (!b) return;
+  if (!b || dragged) return;
   setIns(+b.dataset.i);
 });
+
+// Press an instrument to hear it. Drag it onto a channel rack line to give
+// that line this instrument, or onto the rack's empty space to add a line.
 $('ins-list').addEventListener('pointerdown', (e) => {
   const b = e.target.closest('button');
-  if (!b) return;
-  const i = +b.dataset.i;
+  if (!b || e.button !== 0) return;
+  const i = +b.dataset.i, x0 = e.clientX, y0 = e.clientY;
+  dragged = false;
   jam((app.octave) * 12 + 1, 0, 0xff, i);   // a short preview, like clicking a sample in FL
-  const up = () => { jamOff(0); window.removeEventListener('pointerup', up); };
+  let ghost = null, target = null;
+  const mark = (el, cls) => {
+    document.querySelectorAll('.drop-line, .drop-add').forEach((x) => x.classList.remove('drop-line', 'drop-add'));
+    if (el) el.classList.add(cls);
+  };
+  const find = (x, y) => {
+    const el = document.elementFromPoint(x, y);
+    if (!el) return null;
+    if (el.closest('#tab-rack') && app.view !== 'rack') { $('tab-rack').click(); return null; }
+    const row = el.closest('.rk-row');
+    if (row) return { row: +row.dataset.i, el: row, cls: 'drop-line' };
+    const rack = el.closest('#view-rack');
+    if (rack && !rack.hidden) return { row: -1, el: $('rk-rows'), cls: 'drop-add' };
+    return null;
+  };
+  const move = (ev) => {
+    if (!dragged && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+    if (!dragged) {
+      dragged = true;
+      jamOff(0);
+      ghost = document.createElement('div');
+      ghost.className = 'drag-ghost';
+      ghost.textContent = `♪ ${app.song.insName(i) || `Instrument ${hex(i, 1)}`}`;
+      ghost.style.setProperty('--c', insColor(i));
+      document.body.appendChild(ghost);
+      document.body.classList.add('dragging-ins');
+    }
+    ghost.style.left = `${ev.clientX + 12}px`;
+    ghost.style.top = `${ev.clientY + 10}px`;
+    target = find(ev.clientX, ev.clientY);
+    mark(target?.el, target?.cls);
+    if (target) ghost.dataset.hint = target.row >= 0 ? 'swap' : 'add';
+    else delete ghost.dataset.hint;
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    jamOff(0);
+    if (!dragged) return;
+    ghost.remove();
+    document.body.classList.remove('dragging-ins');
+    mark(null);
+    if (target?.row >= 0) setChannelIns(target.row, i);
+    else if (target) addChannel(i);
+    setTimeout(() => { dragged = false; }, 0);   // ignore the click that ends the drag
+  };
+  window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
 });
 

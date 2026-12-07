@@ -138,17 +138,21 @@ export function songChanged() {
 }
 
 // all song edits go through here: undo snapshot, then sync and redraw
+// Undo steps keep the song and the channel rack together, so undoing a
+// change to a rack line (instrument, voice, note) also undoes its notes.
+const cloneRack = (rack) => rack.map((c) => ({ ...c }));
+
 export function edit(fn, redraw = true) {
-  const before = app.song.data.slice();
+  const before = app.song.data.slice(), rackBefore = cloneRack(app.rack);
   if (fn() === false) return false;
-  pushUndo(before);
+  pushUndo(before, rackBefore);
   songChanged();
   if (redraw) renderAll();
   return true;
 }
 
-export function pushUndo(before) {
-  app.undo.push(before);
+export function pushUndo(before, rackBefore = cloneRack(app.rack)) {
+  app.undo.push({ data: before, rack: rackBefore });
   if (app.undo.length > 200) app.undo.shift();
   app.redo.length = 0;
 }
@@ -156,8 +160,11 @@ export function pushUndo(before) {
 export function undoRedo(redo) {
   const from = redo ? app.redo : app.undo, to = redo ? app.undo : app.redo;
   if (!from.length) { showStatus(`Nothing to ${redo ? 'redo' : 'undo'}`); return; }
-  to.push(app.song.data.slice());
-  app.song.data.set(from.pop());
+  to.push({ data: app.song.data.slice(), rack: cloneRack(app.rack) });
+  const step = from.pop();
+  app.song.data.set(step.data);
+  app.rack = step.rack;
+  saveUI();
   songChanged();
   renderAll();
   showStatus(redo ? 'Redone' : 'Undone');

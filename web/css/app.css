@@ -77,7 +77,14 @@ input[type=number] { width: 4.5em; }
 .browser summary { cursor: pointer; font-weight: 700; color: var(--accent); padding: 2px 0 4px; }
 .ins-list, .pat-list, .songs-list { display: flex; flex-direction: column; gap: 2px; max-height: 300px; overflow-y: auto; }
 .ins-list button, .pat-list button, .songs-list button { text-align: left; font-size: 12px; padding: 3px 6px; display: flex; align-items: center; gap: 6px; }
-.ins-list button { font-family: var(--mono); border-left: 4px solid var(--c); }
+.ins-list button { font-family: var(--mono); border-left: 4px solid var(--c); user-select: none; touch-action: none; cursor: grab; }
+.drag-ghost { position: fixed; z-index: 30; pointer-events: none; padding: 4px 10px; border-radius: 4px; font: 700 12px var(--mono);
+              background: #111417; border: 2px solid var(--c); color: var(--c); box-shadow: 0 4px 12px rgba(0,0,0,.6); white-space: nowrap; }
+.drag-ghost[data-hint="swap"]::after { content: " → swap the line's instrument"; color: var(--muted); font-weight: 400; }
+.drag-ghost[data-hint="add"]::after { content: " → add a rack line"; color: var(--muted); font-weight: 400; }
+body.dragging-ins, body.dragging-ins * { cursor: grabbing !important; }
+.rk-row.drop-line { outline: 2px dashed var(--accent); background: rgba(255, 156, 40, .15); }
+.rk-rows.drop-add { outline: 2px dashed var(--play); outline-offset: 2px; }
 .ins-list button b { color: var(--c); }
 .pat-list button { border-left: 4px solid var(--c); justify-content: space-between; }
 .pat-list small { color: var(--muted); }

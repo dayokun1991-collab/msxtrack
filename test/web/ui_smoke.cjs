@@ -43,6 +43,32 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   await page.click('#btn-stop');
   await page.click('#mode-pat');
 
+  // ---- drag an instrument from the browser onto the channel rack ----
+  const dragIns = async (ins, to) => {
+    await page.locator(`#ins-list button[data-i="${ins}"]`).scrollIntoViewIfNeeded();
+    const from = await page.locator(`#ins-list button[data-i="${ins}"]`).boundingBox();
+    await page.mouse.move(from.x + 30, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 12 });
+    await page.mouse.up();
+  };
+  const pluckRow = await page.locator('.rk-row', { has: page.locator('.rk-name', { hasText: 'PLUCK' }) }).boundingBox();
+  const rackLen = await ev(() => window.msxtrack.app.rack.length);
+  await dragIns(10, { x: pluckRow.x + 60, y: pluckRow.y + pluckRow.height / 2 });
+  const melody = await cell(1, 0, 0);   // the demo's melody: pattern 1, voice A
+  check('dropping LASER on the PLUCK line swaps its instrument', await page.locator('.rk-name', { hasText: 'LASER' }).count() === 1
+    && await page.locator('.rk-name', { hasText: 'PLUCK' }).count() === 0, `rack: ${await ev(() => window.msxtrack.app.rack.map((c) => c.ins).join(','))}`);
+  check('... and its notes in every pattern play LASER', melody.note && melody.ins === 10, JSON.stringify(melody));
+  await page.keyboard.press('Control+z');
+  check('Ctrl+Z gives the line and its notes PLUCK back', (await cell(1, 0, 0)).ins === 2 && await page.locator('.rk-name', { hasText: 'PLUCK' }).count() === 1);
+  const foot = await page.locator('.rk-foot .note').boundingBox();
+  await dragIns(12, { x: foot.x + 40, y: foot.y - 6 });
+  check('dropping on empty rack space adds a line', (await ev(() => window.msxtrack.app.rack.length)) === rackLen + 1
+    && (await ev(() => window.msxtrack.app.rack.at(-1).ins)) === 12);
+  await page.keyboard.press('Control+z');
+  await page.locator('#ins-list button[data-i="4"]').click();
+  check('clicking an instrument still selects it', (await ev(() => window.msxtrack.app.ins)) === 4 && (await ev(() => window.msxtrack.app.rack.length)) === rackLen);
+
   // ---- a new empty pattern to work on ----
   await page.click('#pat-new');
   const pat = await ev(() => window.msxtrack.app.pat);
