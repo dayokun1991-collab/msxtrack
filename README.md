@@ -184,11 +184,37 @@ period lo, period hi, reserved, name[8]`, then 16 steps of
 
 Tape files are the same bytes followed by a one-byte checksum.
 
-## MSXTRACK Web
+## MSXTRACK Studio (web version)
 
-`web/` is a browser version of the tracker, with a modern interface:
+`web/` is a browser version of the tracker that works like FL Studio:
 https://dayokun1991-collab.github.io/msxtrack/app/
 
+* **Playlist:** the song's order list as pattern clips on a timeline.
+  * Click a clip to edit its pattern, drag to move, Shift+drag to copy,
+    right-click to delete.
+  * Click after the end to add the selected pattern, and click the ruler to
+    set the loop point.
+* **Channel rack:** a step sequencer.
+  * Each channel is an instrument on one of the MSX's 3 voices, with a
+    default note.
+  * Click or drag across steps to paint notes. Channels on the same voice
+    share it (one note at a time), which suits drums.
+* **Piano roll:** the notes of one voice as bars.
+  * Draw, move, resize and delete notes with the mouse.
+  * The other voices show as ghost notes, and a velocity lane sets each
+    note's volume.
+  * A voice plays one note at a time, so the editor writes the note-offs
+    that give notes their length.
+* **Transport:**
+  * Pattern / song mode, with Space to play and stop.
+  * A bar:beat:step clock, a BPM display (it sets the song speed), and a
+    pattern selector with new and clone.
+  * F5 to F9 open the windows, as in FL.
+* **Mixer:** volume, panning, mute and solo per voice, with level meters.
+  The settings are stored in the browser and used by exports (in stereo). A
+  real MSX is mono, so the `.MTK` file does not store them.
+* **Also:** channel settings (the instrument editor), the tracker with the
+  cartridge's keys and effects, undo/redo, and autosave in the browser.
 * **Same sound as on a real MSX.** `web/js/engine.js` is a line-by-line port
   of the cartridge's replay engine. The tests check that it writes exactly
   the same sound-chip registers as the Z80 code, frame by frame (reference
@@ -198,19 +224,17 @@ https://dayokun1991-collab.github.io/msxtrack/app/
 * **Same files.** Songs open and save as `.MTK`, byte for byte the
   cartridge's format, so they load on a real MSX and in the game replayer.
 * **MP3 and WAV export**, rendered in the browser. You can play the song
-  through once or several times and fade out into the loop.
-* **Editing:**
-  * a pattern editor with the cartridge's keys, plus the mouse and an
-    on-screen piano;
-  * an instrument editor with draggable volume bars;
-  * the order list, undo/redo, jam mode, mute/solo, level meters and effect
-    hints;
-  * your current song is kept in the browser between visits.
+  through once or several times, fade out into the loop, and include the
+  mixer.
+
+Code: `js/core.js` holds the state, audio and undo, and each window is a
+module in `js/views/`: `playlist`, `rack`, `pianoroll`, `tracker`,
+`instrument`, `mixer` and `browser`.
 
 Run it locally with any static web server, e.g.
 `cd web && python3 -m http.server`, then open http://localhost:8000/.
-`test/web/run_web_tests.sh` runs the engine comparison and a browser test
-(the browser test needs Node's `playwright` package).
+`test/web/run_web_tests.sh` runs the engine comparison and a browser test of
+every window (the browser test needs Node's `playwright` package).
 
 ## Using songs in games: the MTKPLAY replayer
 
@@ -299,6 +323,6 @@ test/run_tests.sh   # optional: automated tests in openMSX + C-BIOS
 | `tools/gen_song.py` | Preset instruments and demo song data |
 | `tools/gen_replayer.py` | Builds `replayer/mtkplay.asm` from the engine core (+ `tools/replayer_*.asm`) |
 | `replayer/` | Standalone game replayer and example cartridge (`example/demo.mtk` is the demo song) |
-| `web/` | MSXTRACK Web: the browser version (engine port, PSG emulation, editor, MP3/WAV export) |
+| `web/` | MSXTRACK Studio: the FL Studio-style browser version (engine port, PSG emulation, playlist, channel rack, piano roll, mixer, MP3/WAV export) |
 | `site/` | The project website (deployed with `.github/workflows/pages.yml`) |
 | `test/` | openMSX tests for the tracker and the replayer (including an emulated disk BDOS); `test/web/` tests the web version |

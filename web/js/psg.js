@@ -24,8 +24,12 @@ export class PSG {
     this.envHold = false;
     this.envLevel = 0;
     this.acc = 0;
-    this.dcIn = 0;
-    this.dcOut = 0;
+    this.lv = [0, 0, 0];
+    this.dcIn = [0, 0, 0];
+    this.dcOut = [0, 0, 0];
+    this.mixL = [1, 1, 1];
+    this.mixR = [1, 1, 1];
+    this.mixM = [1, 1, 1];
     this.gain = 0.8;
     this.reg[7] = 0xbf;
   }
@@ -64,7 +68,7 @@ export class PSG {
     this.envLevel = this.envStep ^ (this.envAttack ^ 15);
   }
 
-  // one tick at clock / 8; returns the summed channel levels
+  // one tick at clock / 8; adds each channel's level to this.lv
   tick() {
     const r = this.reg;
     for (let c = 0; c < 3; c++) {
@@ -84,30 +88,46 @@ export class PSG {
         this.envTick();
       }
     }
-    const mix = r[7];
-    let sum = 0;
+    const mix = r[7], lv = this.lv;
     for (let c = 0; c < 3; c++) {
       const on = (this.toneOut[c] | ((mix >> c) & 1)) & (this.noiseOut | ((mix >> (c + 3)) & 1));
       if (on) {
         const v = r[8 + c];
-        sum += LEVELS[v & 16 ? this.envLevel : v & 15];
+        lv[c] += LEVELS[v & 16 ? this.envLevel : v & 15];
       }
     }
-    return sum;
   }
 
-  // fill out[offset .. offset+n) with mono samples in -1..1
-  render(out, offset, n) {
+  // mixer: volume (0..2, 1 = as on the MSX) and pan (-1 left .. +1 right)
+  setMix(gain, pan) {
+    for (let c = 0; c < 3; c++) {
+      const g = gain[c] ?? 1, a = ((pan[c] ?? 0) + 1) * Math.PI / 4;
+      this.mixL[c] = g * Math.SQRT2 * Math.cos(a);   // centre = 1 on both sides
+      this.mixR[c] = g * Math.SQRT2 * Math.sin(a);
+      this.mixM[c] = g;
+    }
+  }
+
+  // fill outL (and outR for stereo) [offset .. offset+n) with samples in -1..1
+  render(outL, outR, offset, n) {
+    const lv = this.lv, dcIn = this.dcIn, dcOut = this.dcOut;
+    const g = this.gain / 3;
     for (let i = 0; i < n; i++) {
       this.acc += this.ticksPerSample;
-      let sum = 0, count = 0;
-      while (this.acc >= 1) { sum += this.tick(); count++; this.acc -= 1; }
-      const x = count ? sum / count / 3 : this.dcIn;
-      // the MSX sound output is AC coupled: remove the DC offset
-      const y = x - this.dcIn + 0.9995 * this.dcOut;
-      this.dcIn = x;
-      this.dcOut = y;
-      out[offset + i] = y * this.gain;
+      lv[0] = lv[1] = lv[2] = 0;
+      let count = 0;
+      while (this.acc >= 1) { this.tick(); count++; this.acc -= 1; }
+      let l = 0, r = 0;
+      for (let c = 0; c < 3; c++) {
+        const x = count ? lv[c] / count : dcIn[c];
+        // the MSX sound output is AC coupled: remove the DC offset
+        const y = x - dcIn[c] + 0.9995 * dcOut[c];
+        dcIn[c] = x;
+        dcOut[c] = y;
+        if (outR) { l += y * this.mixL[c]; r += y * this.mixR[c]; } else l += y * this.mixM[c];
+      }
+      outL[offset + i] = l * g;
+      if (outR) outR[offset + i] = r * g;
     }
   }
 }

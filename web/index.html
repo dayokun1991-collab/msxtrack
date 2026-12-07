@@ -3,101 +3,165 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MSXTRACK Web</title>
-<meta name="description" content="Make MSX chiptune music and sound effects in your browser. Exact MSX sound, .MTK files for real MSX machines, MP3 export.">
+<title>MSXTRACK Studio</title>
+<meta name="description" content="Make MSX chiptune music and sound effects in your browser with a playlist, channel rack, piano roll and mixer. Exact MSX sound, .MTK files for real MSX machines, MP3 export.">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="logo">MSXTRACK</span><span class="sub">web</span></div>
-  <nav class="group" aria-label="File">
+  <div class="brand"><span class="logo">MSXTRACK</span><span class="sub">studio</span></div>
+
+  <nav class="group file" aria-label="File">
     <button id="btn-new" title="New song">New</button>
     <button id="btn-open" title="Open a .MTK song">Open…</button>
     <input id="file-open" type="file" accept=".mtk,.MTK" hidden>
-    <button id="btn-save" title="Save as .MTK (loads on a real MSX too)">Save .MTK</button>
-    <button id="btn-export" class="primary" title="Export audio">Export MP3/WAV</button>
-    <label class="select-wrap" title="Example songs">
-      <span class="sr">Examples</span>
-      <select id="examples">
-        <option value="">Examples…</option>
-        <option value="demo.mtk">Demo tune</option>
-        <option value="neon_run.mtk">Neon Run</option>
-        <option value="pixel_sunrise.mtk">Pixel Sunrise</option>
-      </select>
-    </label>
+    <button id="btn-save" title="Save as .MTK (Ctrl+S) – loads on a real MSX too">Save</button>
+    <button id="btn-export" class="accent" title="Export MP3 or WAV">Export</button>
   </nav>
-  <nav class="group transport" aria-label="Playback">
-    <button id="btn-play-song" class="play" title="Play the song from this position (Enter)">▶ Song</button>
-    <button id="btn-play-pat" title="Loop this pattern (Space)">⟳ Pattern</button>
-    <button id="btn-stop" title="Stop (Esc)">■ Stop</button>
-    <span class="pos" id="pos" aria-live="off">Pos 00 · Row 00</span>
+
+  <nav class="group transport" aria-label="Transport">
+    <div class="mode" role="radiogroup" aria-label="Play mode">
+      <button id="mode-pat" role="radio" aria-checked="true" title="Pattern mode: loop the selected pattern">PAT</button>
+      <button id="mode-song" role="radio" aria-checked="false" title="Song mode: play the playlist">SONG</button>
+    </div>
+    <button id="btn-play" class="tbtn play" title="Play / stop (Space)" aria-label="Play">▶</button>
+    <button id="btn-stop" class="tbtn" title="Stop" aria-label="Stop">■</button>
+    <button id="btn-rec" class="tbtn rec on" aria-pressed="true" title="Record: typing writes notes (off = jam, ` key)" aria-label="Record">●</button>
+    <div class="lcd" title="Bar : beat : step"><span id="lcd-time">001:1:1</span></div>
+    <label class="lcd tempo" title="Tempo (sets the song speed)"><input id="bpm" type="number" min="20" max="900" aria-label="Tempo in BPM"><span>BPM</span></label>
+    <div class="patsel" title="Pattern being edited">
+      <button id="pat-prev" aria-label="Previous pattern">◂</button>
+      <select id="pat-sel" aria-label="Pattern"></select>
+      <button id="pat-next" aria-label="Next pattern">▸</button>
+      <button id="pat-new" title="New empty pattern">+</button>
+      <button id="pat-clone" title="Make a copy of this pattern to change">⧉</button>
+    </div>
   </nav>
-  <nav class="group" aria-label="Edit">
-    <button id="btn-undo" title="Undo (Ctrl+Z)">↶</button>
-    <button id="btn-redo" title="Redo (Ctrl+Shift+Z)">↷</button>
-    <label class="select-wrap" title="Video frequency: 60Hz (Japan/US MSX) or 50Hz (European MSX)">
-      <span class="sr">Speed of the MSX</span>
-      <select id="hz"><option value="60">60 Hz</option><option value="50">50 Hz</option></select>
-    </label>
-    <label class="vol" title="Volume"><span class="sr">Volume</span><input id="volume" type="range" min="0" max="100" value="80"></label>
-    <button id="btn-help" title="Keys and effects">?</button>
+
+  <nav class="group views" aria-label="Windows">
+    <button id="v-playlist" class="vbtn on" aria-pressed="true" title="Playlist (F5)">Playlist</button>
+    <button id="v-rack" class="vbtn" data-view="rack" title="Channel rack (F6)">Rack</button>
+    <button id="v-roll" class="vbtn" data-view="roll" title="Piano roll (F7)">Piano roll</button>
+    <button id="v-tracker" class="vbtn" data-view="tracker" title="Tracker (F8)">Tracker</button>
+    <button id="v-mixer" class="vbtn" aria-pressed="false" title="Mixer (F9)">Mixer</button>
+  </nav>
+
+  <nav class="group tools" aria-label="Tools">
+    <button id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+    <button id="btn-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+    <label title="Video frequency: 60Hz (Japan/US MSX) or 50Hz (European MSX)"><span class="sr">MSX speed</span>
+      <select id="hz"><option value="60">60 Hz</option><option value="50">50 Hz</option></select></label>
+    <label class="vol" title="Master volume"><span class="sr">Master volume</span><input id="volume" type="range" min="0" max="100" value="80"></label>
+    <button id="btn-help" title="Keys and effects" aria-label="Help">?</button>
   </nav>
 </header>
 
-<main class="layout">
-  <!-- song -->
-  <section class="panel song" aria-labelledby="song-h">
-    <h2 id="song-h">Song</h2>
-    <label class="field wide">Name <input id="song-name" maxlength="16" spellcheck="false"></label>
-    <div class="fields">
-      <label class="field">Speed <input id="song-speed" type="number" min="1" max="31"></label>
-      <label class="field">Rows <input id="song-rows" type="number" min="1" max="64"></label>
-      <label class="field">Loop to <input id="song-loop" type="number" min="0" max="127"></label>
+<main class="daw">
+  <!-- browser -->
+  <aside class="win browser" aria-labelledby="br-h">
+    <h2 class="wtitle" id="br-h">Browser</h2>
+    <div class="wbody">
+      <details open>
+        <summary>Song</summary>
+        <label class="field">Name <input id="song-name" maxlength="16" spellcheck="false"></label>
+        <div class="fields">
+          <label class="field">Speed <input id="song-speed" type="number" min="1" max="31" title="Frames per row (lower = faster)"></label>
+          <label class="field">Steps <input id="song-rows" type="number" min="1" max="64" title="Steps (rows) per pattern"></label>
+        </div>
+        <p class="note" id="song-info"></p>
+      </details>
+      <details open>
+        <summary>Instruments</summary>
+        <div class="ins-list" id="ins-list" role="listbox" aria-label="Instruments"></div>
+        <p class="note">Click to select. The piano keys on your keyboard play it.</p>
+      </details>
+      <details open>
+        <summary>Patterns</summary>
+        <div class="pat-list" id="pat-list" role="listbox" aria-label="Patterns"></div>
+      </details>
+      <details>
+        <summary>Example songs</summary>
+        <div class="songs-list">
+          <button data-song="demo.mtk">Demo tune</button>
+          <button data-song="neon_run.mtk">Neon Run</button>
+          <button data-song="pixel_sunrise.mtk">Pixel Sunrise</button>
+        </div>
+      </details>
     </div>
-    <p class="bpm" id="song-bpm"></p>
-    <h3>Order list</h3>
-    <p class="note">Click a position to edit its pattern.</p>
-    <div class="orders" id="orders" role="listbox" aria-label="Song positions"></div>
-    <div class="order-tools">
-      <label class="field">Pattern here
-        <span class="stepper"><button id="pat-dn" aria-label="Previous pattern">−</button><input id="pat-num" type="number" min="0" max="63"><button id="pat-up" aria-label="Next pattern">+</button></span>
-      </label>
-      <div class="btnrow">
-        <button id="ord-new" title="New position with an empty pattern">+ New</button>
-        <button id="ord-clone" title="New position with a copy of this pattern">Clone</button>
-        <button id="ord-dup" title="Repeat this position">Repeat</button>
-        <button id="ord-del" title="Remove this position">Remove</button>
-      </div>
-    </div>
-  </section>
+  </aside>
 
-  <!-- pattern -->
-  <section class="panel pattern" aria-labelledby="pat-h">
-    <div class="pat-head">
-      <h2 id="pat-h">Pattern <span id="pat-label">00</span></h2>
-      <div class="toolbar">
-        <span class="stepper" title="Octave ([ and ])">Oct <button id="oct-dn" aria-label="Octave down">−</button><output id="oct">4</output><button id="oct-up" aria-label="Octave up">+</button></span>
-        <span class="stepper" title="Rows to move after typing (- and =)">Step <button id="step-dn" aria-label="Smaller step">−</button><output id="step">1</output><button id="step-up" aria-label="Bigger step">+</button></span>
-        <button id="btn-rec" class="toggle on" aria-pressed="true" title="REC writes notes, JAM only plays them (` key)">● REC</button>
-        <button id="btn-follow" class="toggle on" aria-pressed="true" title="Follow the playing row">Follow</button>
+  <div class="center">
+    <!-- playlist -->
+    <section class="win playlist" id="w-playlist" aria-labelledby="pl-h">
+      <div class="wtitle"><h2 id="pl-h">Playlist – arrangement</h2>
+        <span class="whint">Click a block to edit it · drag to move · Shift+drag to copy · right-click to delete · click after the end to add the selected pattern · click the ruler to set the loop</span>
       </div>
-    </div>
-    <div class="chan-head">
-      <span class="rn"></span>
-      <div class="ch" data-ch="0"><span>A</span><meter min="0" max="16" value="0"></meter><button class="mute" data-ch="0" aria-pressed="false" title="Mute channel A">M</button></div>
-      <div class="ch" data-ch="1"><span>B</span><meter min="0" max="16" value="0"></meter><button class="mute" data-ch="1" aria-pressed="false" title="Mute channel B">M</button></div>
-      <div class="ch" data-ch="2"><span>C</span><meter min="0" max="16" value="0"></meter><button class="mute" data-ch="2" aria-pressed="false" title="Mute channel C">M</button></div>
-    </div>
-    <div class="grid" id="grid" tabindex="0" role="grid" aria-label="Pattern editor: type notes with the computer keyboard"></div>
-    <div class="hint" id="hint" aria-live="polite"></div>
-    <div class="piano" id="piano" aria-label="Piano"></div>
-  </section>
+      <div class="wbody pl-scroll" id="pl-scroll">
+        <div class="pl-ruler" id="pl-ruler"></div>
+        <div class="pl-lane" id="pl-lane"></div>
+        <div class="pl-head" id="pl-head" hidden></div>
+      </div>
+    </section>
 
-  <!-- instruments -->
-  <section class="panel instr" aria-labelledby="ins-h">
-    <h2 id="ins-h">Instruments &amp; sound effects</h2>
-    <div class="ins-list" id="ins-list" role="listbox" aria-label="Instruments"></div>
-    <div class="ins-edit">
+    <!-- editors -->
+    <section class="win editor" aria-label="Editor">
+      <div class="wtitle tabs" role="tablist">
+        <button role="tab" id="tab-rack" data-view="rack" aria-selected="true">Channel rack</button>
+        <button role="tab" id="tab-roll" data-view="roll" aria-selected="false">Piano roll</button>
+        <button role="tab" id="tab-tracker" data-view="tracker" aria-selected="false">Tracker</button>
+        <span class="whint" id="ed-title"></span>
+        <button id="btn-follow" class="toggle on" aria-pressed="true" title="Follow the song while it plays">Follow</button>
+      </div>
+
+      <!-- channel rack -->
+      <div class="wbody view" id="view-rack" role="tabpanel" aria-labelledby="tab-rack">
+        <div class="rk-rows" id="rk-rows"></div>
+        <div class="rk-foot">
+          <button id="rk-add" title="Add the selected instrument to the rack">+ Add channel</button>
+          <span class="note">Each channel plays one instrument on one of the 3 MSX voices. Channels on the same voice share it: one note at a time.</span>
+        </div>
+      </div>
+
+      <!-- piano roll -->
+      <div class="wbody view" id="view-roll" role="tabpanel" aria-labelledby="tab-roll" hidden>
+        <div class="pr-bar">
+          <div class="voices" role="radiogroup" aria-label="Voice">
+            <button role="radio" data-voice="0" aria-checked="true">Voice A</button>
+            <button role="radio" data-voice="1" aria-checked="false">Voice B</button>
+            <button role="radio" data-voice="2" aria-checked="false">Voice C</button>
+          </div>
+          <span class="whint">Draw: click · length: drag · move: drag a note · resize: drag its end · delete: right-click · new notes use <b id="pr-ins"></b></span>
+        </div>
+        <div class="pr-scroll" id="pr-scroll">
+          <canvas id="pr-keys" class="pr-keys"></canvas>
+          <canvas id="pr-grid" class="pr-grid" tabindex="0" aria-label="Piano roll"></canvas>
+        </div>
+        <div class="pr-vel-wrap"><span class="pr-vel-lab">VOL</span><div class="pr-vel-scroll" id="pr-vel-scroll"><canvas id="pr-vel"></canvas></div></div>
+      </div>
+
+      <!-- tracker -->
+      <div class="wbody view" id="view-tracker" role="tabpanel" aria-labelledby="tab-tracker" hidden>
+        <div class="toolbar">
+          <span class="stepper" title="Octave ([ and ])">Oct <button id="oct-dn" aria-label="Octave down">−</button><output id="oct">4</output><button id="oct-up" aria-label="Octave up">+</button></span>
+          <span class="stepper" title="Rows to move after typing (- and =)">Step <button id="step-dn" aria-label="Smaller step">−</button><output id="step">1</output><button id="step-up" aria-label="Bigger step">+</button></span>
+        </div>
+        <div class="chan-head">
+          <span class="rn"></span>
+          <div class="ch" data-ch="0"><span>A</span><meter min="0" max="16" value="0"></meter></div>
+          <div class="ch" data-ch="1"><span>B</span><meter min="0" max="16" value="0"></meter></div>
+          <div class="ch" data-ch="2"><span>C</span><meter min="0" max="16" value="0"></meter></div>
+        </div>
+        <div class="grid" id="grid" tabindex="0" role="grid" aria-label="Tracker: type notes with the computer keyboard"></div>
+        <div class="hint" id="hint" aria-live="polite"></div>
+        <div class="piano" id="piano" aria-label="Piano"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- channel settings -->
+  <aside class="win instr" aria-labelledby="ins-h">
+    <h2 class="wtitle" id="ins-h">Channel settings – <span id="ins-title"></span></h2>
+    <div class="wbody ins-edit">
       <div class="fields">
         <label class="field wide">Name <input id="ins-name" maxlength="8" spellcheck="false"></label>
         <label class="field">Steps <input id="ins-len" type="number" min="1" max="16"></label>
@@ -118,10 +182,20 @@
         <button id="ins-copy">Copy</button>
         <button id="ins-paste">Paste</button>
       </div>
-      <p class="note" id="ins-hint">Drag the volume bars. Values: click and type, or use the mouse wheel.</p>
+      <p class="note">Drag the volume bars. Values: click and type, or use the mouse wheel.</p>
     </div>
-  </section>
+  </aside>
 </main>
+
+<!-- mixer -->
+<section class="win mixer" id="w-mixer" aria-labelledby="mx-h" hidden>
+  <div class="wtitle"><h2 id="mx-h">Mixer</h2>
+    <span class="whint">Volume and panning apply in the browser and to exports. A real MSX is mono; the .MTK file is not changed.</span>
+    <button id="mx-reset">Reset</button>
+    <button id="mx-close" aria-label="Close the mixer">×</button>
+  </div>
+  <div class="wbody mx-strips" id="mx-strips"></div>
+</section>
 
 <div class="status" id="status" role="status"></div>
 
@@ -136,12 +210,13 @@
     </fieldset>
     <label class="field">Play through <select id="exp-loops"><option value="1">once</option><option value="2">twice</option><option value="3">3 times</option></select></label>
     <label class="check"><input type="checkbox" id="exp-fade" checked> Fade out into the loop</label>
+    <label class="check"><input type="checkbox" id="exp-mixer" checked> Use the mixer (volume and panning, stereo)</label>
     <label class="field">MP3 quality <select id="exp-rate"><option value="128">128 kbps</option><option value="192" selected>192 kbps</option><option value="320">320 kbps</option></select></label>
     <progress id="exp-progress" max="1" value="0" hidden></progress>
     <p id="exp-msg" class="note"></p>
     <div class="btnrow">
       <button value="cancel">Close</button>
-      <button id="exp-go" class="primary" value="default">Export</button>
+      <button id="exp-go" class="accent" value="default">Export</button>
     </div>
   </form>
 </dialog>
@@ -151,26 +226,27 @@
     <h2>Keys</h2>
     <div class="help-cols">
       <table>
+        <tr><th>Space</th><td>play / stop (pattern or song mode)</td></tr>
+        <tr><th>F5 F6 F7 F8 F9</th><td>playlist, rack, piano roll, tracker, mixer</td></tr>
         <tr><th>Z S X D C V G B H N J M</th><td>piano, lower octave</td></tr>
         <tr><th>Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P</th><td>piano, upper octave</td></tr>
-        <tr><th>1</th><td>note off</td></tr>
-        <tr><th>0-9 A-F</th><td>instrument, volume, effect columns</td></tr>
-        <tr><th>[ ]</th><td>octave</td></tr>
-        <tr><th>, .</th><td>instrument</td></tr>
-        <tr><th>- =</th><td>edit step</td></tr>
-        <tr><th>`</th><td>REC / JAM (keys only play)</td></tr>
-        <tr><th>Arrows, Tab, PgUp/PgDn, Home/End</th><td>move</td></tr>
+        <tr><th>[ ] · , .</th><td>octave · instrument</td></tr>
+        <tr><th>Ctrl+Z · Ctrl+Shift+Z · Ctrl+S</th><td>undo · redo · save</td></tr>
+        <tr><th colspan="2">Piano roll</th></tr>
+        <tr><th>click / drag</th><td>draw a note / set its length</td></tr>
+        <tr><th>drag a note · its end</th><td>move · resize</td></tr>
+        <tr><th>right-click · Delete</th><td>delete the note (selected)</td></tr>
+        <tr><th colspan="2">Tracker</th></tr>
+        <tr><th>1 · 0-9 A-F</th><td>note off · instrument, volume, effect</td></tr>
+        <tr><th>- = · `</th><td>edit step · record on/off</td></tr>
         <tr><th>Delete · Backspace · Insert</th><td>clear · delete row · insert row</td></tr>
-        <tr><th>Space · Enter · Shift+Enter · Esc</th><td>loop pattern · play song · from this row · stop</td></tr>
-        <tr><th>Ctrl+Z · Ctrl+Shift+Z</th><td>undo · redo</td></tr>
-        <tr><th>Ctrl+C/X/V</th><td>copy/cut/paste the track</td></tr>
-        <tr><th>Ctrl+Shift+C/X/V</th><td>… the whole pattern</td></tr>
+        <tr><th>Ctrl+C/X/V (+Shift)</th><td>copy/cut/paste track (whole pattern)</td></tr>
         <tr><th>Alt+↑/↓ (Shift: octave)</th><td>transpose the track</td></tr>
       </table>
       <table id="help-fx"></table>
     </div>
-    <p class="note">Songs are saved as .MTK files, the same format as the MSXTRACK cartridge, so they load on a real MSX and in the game replayer. Your current song is also kept in this browser.</p>
-    <div class="btnrow"><button value="close" class="primary">Close</button></div>
+    <p class="note">Songs are saved as .MTK files, the same format as the MSXTRACK cartridge, so they load on a real MSX and in the game replayer. The 3 voices are the MSX sound chip's 3 channels. Your current song is also kept in this browser.</p>
+    <div class="btnrow"><button value="close" class="accent">Close</button></div>
   </form>
 </dialog>
 

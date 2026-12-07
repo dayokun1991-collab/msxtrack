@@ -1,0 +1,288 @@
+// Tracker window: the cartridge's pattern editor, with the same keys.
+import { noteName, NOTE_OFF, ROWS, ROWSZ, clamp } from '../mtk.js';
+import { FX, COL_HINTS, JAM_HINT } from '../hints.js';
+import {
+  app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff,
+} from '../core.js';
+
+const grid = $('grid');
+const EMPTY = { note: 0, ins: 0, vol: null, fx: null, param: 0 };
+
+function cellHTML(c) {
+  const n = c.note ? `<span class="f n" data-col="0">${noteName(c.note)}</span>` : '<span class="f e" data-col="0">---</span>';
+  const i = c.ins ? `<span class="f i" data-col="1">${hex(c.ins, 1)}</span>` : '<span class="f e" data-col="1">.</span>';
+  const v = c.vol != null ? `<span class="f v" data-col="2">${hex(c.vol, 1)}</span>` : '<span class="f e" data-col="2">.</span>';
+  let x;
+  if (c.fx != null) {
+    const p = hex(c.param);
+    x = `<span class="f x" data-col="3">${hex(c.fx, 1)}</span><span class="f x" data-col="4">${p[0]}</span><span class="f x" data-col="5">${p[1]}</span>`;
+  } else x = '<span class="f e" data-col="3">.</span><span class="f e" data-col="4">.</span><span class="f e" data-col="5">.</span>';
+  return `${n} ${i}${v} <span>${x}</span>`;
+}
+
+function rowHTML(r) {
+  let h = `<span class="rn">${hex(r)}</span>`;
+  for (let ch = 0; ch < 3; ch++) h += `<span class="cell" data-ch="${ch}">${cellHTML(app.song.getCell(app.pat, r, ch))}</span>`;
+  return h;
+}
+
+function render() {
+  if (app.view !== 'tracker') return;
+  const len = app.song.patlen;
+  let h = '';
+  for (let r = 0; r < len; r++) h += `<div class="prow${r % 4 === 0 ? ' beat' : ''}" data-row="${r}">${rowHTML(r)}</div>`;
+  grid.innerHTML = h;
+  updateCursor(false);
+  onPos();
+}
+
+function renderRow(r) {
+  const el = grid.querySelector(`.prow[data-row="${r}"]`);
+  if (el) el.innerHTML = rowHTML(r);
+}
+
+function updateCursor(scroll = true) {
+  grid.querySelectorAll('.prow.cur').forEach((e) => e.classList.remove('cur'));
+  grid.querySelectorAll('.f.cur').forEach((e) => e.classList.remove('cur'));
+  const row = grid.querySelector(`.prow[data-row="${app.row}"]`);
+  if (row) {
+    row.classList.add('cur');
+    const f = row.querySelector(`.cell[data-ch="${app.ch}"] .f[data-col="${app.col}"]`);
+    if (f) f.classList.add('cur');
+    if (scroll) grid.scrollTop = Math.max(0, row.offsetTop - grid.clientHeight / 2 + row.offsetHeight / 2);
+  }
+  updateHint();
+}
+
+function onPos() {
+  if (app.view !== 'tracker') return;
+  grid.querySelectorAll('.prow.play').forEach((e) => e.classList.remove('play'));
+  if (app.playing && app.playPat === app.pat) {
+    const row = grid.querySelector(`.prow[data-row="${app.playRow}"]`);
+    if (row) {
+      row.classList.add('play');
+      if (app.follow) { app.row = app.playRow; updateCursor(true); }
+    }
+  }
+}
+
+function onLevels(m) {
+  document.querySelectorAll('.chan-head meter').forEach((el, i) => { el.value = m.ch[i].vol; });
+}
+
+function updateHint() {
+  let h;
+  if (app.col === 0) h = app.rec ? COL_HINTS[0] : JAM_HINT;
+  else if (app.col < 3) h = COL_HINTS[app.col];
+  else {
+    const c = app.song.getCell(app.pat, app.row, app.ch);
+    if (c.fx != null) {
+      const [code, name, desc] = FX[c.fx];
+      h = `<b>${code} ${name}</b> — ${desc}. Here: ${hex(c.fx, 1)}${hex(c.param)}.`;
+    } else h = COL_HINTS[3];
+  }
+  $('hint').innerHTML = h;
+}
+
+function moveRow(d) {
+  const len = app.song.patlen;
+  app.row = ((app.row + d) % len + len) % len;
+  updateCursor();
+}
+
+function advance() { if (app.step) moveRow(app.step); else updateCursor(); }
+
+function setCell(fn) {
+  const p = app.pat, r = app.row, ch = app.ch;
+  edit(() => {
+    const c = app.song.getCell(p, r, ch);
+    if (fn(c) === false) return false;
+    app.song.setCell(p, r, ch, c);
+  }, false);
+  renderRow(r);
+}
+
+export function enterNote(note) {
+  if (!app.rec) return;
+  setCell((c) => {
+    c.note = note;
+    if (note !== NOTE_OFF && app.ins) c.ins = app.ins;
+  });
+  advance();
+}
+
+function enterHex(d, setIns) {
+  const col = app.col;
+  setCell((c) => {
+    if (col === 1) { c.ins = d; if (d) setIns(d); }
+    else if (col === 2) c.vol = d;
+    else {
+      if (c.fx == null) { c.fx = 0; c.param = 0; }
+      if (col === 3) c.fx = d;
+      else if (col === 4) c.param = (c.param & 15) | (d << 4);
+      else c.param = (c.param & 0xf0) | d;
+    }
+  });
+  if (col === 3 || col === 4) { app.col++; updateCursor(); } else { if (col === 5) app.col = 3; advance(); }
+}
+
+function clearField() {
+  const col = app.col;
+  setCell((c) => {
+    if (col === 0) { c.note = 0; c.ins = 0; c.vol = null; }
+    else if (col === 1) c.ins = 0;
+    else if (col === 2) c.vol = null;
+    else { c.fx = null; c.param = 0; }
+  });
+  if (col >= 3) app.col = 3;
+  advance();
+}
+
+function shiftTrack(dir) {
+  const p = app.pat, ch = app.ch, len = app.song.patlen, r0 = app.row;
+  edit(() => {
+    const s = app.song;
+    if (dir < 0) {
+      for (let r = r0; r < len - 1; r++) s.setCell(p, r, ch, s.getCell(p, r + 1, ch));
+      s.setCell(p, len - 1, ch, EMPTY);
+    } else {
+      for (let r = len - 1; r > r0; r--) s.setCell(p, r, ch, s.getCell(p, r - 1, ch));
+      s.setCell(p, r0, ch, EMPTY);
+    }
+  });
+}
+
+function copy(whole, cut) {
+  const p = app.pat, o = app.song.cellOffset(p, 0, 0);
+  if (whole) app.clipPattern = app.song.data.slice(o, o + ROWS * ROWSZ);
+  else app.clipTrack = Array.from({ length: ROWS }, (_, r) => app.song.getCell(p, r, app.ch));
+  if (cut) {
+    edit(() => {
+      if (whole) app.song.data.fill(0, o, o + ROWS * ROWSZ);
+      else for (let r = 0; r < ROWS; r++) app.song.setCell(p, r, app.ch, EMPTY);
+    });
+  }
+  showStatus(`${whole ? 'Pattern' : 'Track'} ${cut ? 'cut' : 'copied'}`);
+}
+
+function paste(whole) {
+  const p = app.pat;
+  if (whole ? !app.clipPattern : !app.clipTrack) { showStatus('Nothing copied yet'); return; }
+  edit(() => {
+    if (whole) app.song.data.set(app.clipPattern, app.song.cellOffset(p, 0, 0));
+    else app.clipTrack.forEach((c, r) => app.song.setCell(p, r, app.ch, c));
+  });
+  showStatus('Pasted');
+}
+
+function transpose(semis) {
+  const p = app.pat, ch = app.ch;
+  edit(() => {
+    for (let r = 0; r < ROWS; r++) {
+      const c = app.song.getCell(p, r, ch);
+      if (c.note && c.note < NOTE_OFF) { c.note = clamp(c.note + semis, 1, 96); app.song.setCell(p, r, ch, c); }
+    }
+  });
+  showStatus(`Transposed ${semis > 0 ? '+' : ''}${semis}`);
+}
+
+export function noteFromCode(code) {
+  if (!(code in PIANO)) return 0;
+  const n = (app.octave - 1) * 12 + PIANO[code] + 1;
+  return n >= 1 && n <= 96 ? n : 0;
+}
+
+// keys while the tracker grid has the focus; returns true when used
+export function trackerKey(e, held, setIns) {
+  const mod = e.ctrlKey || e.metaKey, k = e.key, len = app.song.patlen;
+  if (mod && (k === 'c' || k === 'C')) { copy(e.shiftKey, false); return true; }
+  if (mod && (k === 'x' || k === 'X')) { copy(e.shiftKey, true); return true; }
+  if (mod && (k === 'v' || k === 'V')) { paste(e.shiftKey); return true; }
+  if (e.altKey && (k === 'ArrowUp' || k === 'ArrowDown')) { transpose((k === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 12 : 1)); return true; }
+  switch (k) {
+    case 'ArrowUp': moveRow(-1); return true;
+    case 'ArrowDown': moveRow(1); return true;
+    case 'PageUp': app.row = Math.max(0, app.row - 16); updateCursor(); return true;
+    case 'PageDown': app.row = Math.min(len - 1, app.row + 16); updateCursor(); return true;
+    case 'Home': app.row = 0; updateCursor(); return true;
+    case 'End': app.row = len - 1; updateCursor(); return true;
+    case 'ArrowLeft': if (--app.col < 0) { app.col = 5; app.ch = (app.ch + 2) % 3; } updateCursor(); return true;
+    case 'ArrowRight': if (++app.col > 5) { app.col = 0; app.ch = (app.ch + 1) % 3; } updateCursor(); return true;
+    case 'Tab': app.ch = (app.ch + (e.shiftKey ? 2 : 1)) % 3; app.col = 0; updateCursor(); return true;
+    case 'Delete': clearField(); return true;
+    case 'Backspace': shiftTrack(-1); return true;
+    case 'Insert': shiftTrack(1); return true;
+    case '-': setStep(app.step - 1); return true;
+    case '=': case '+': setStep(app.step + 1); return true;
+  }
+  if (mod || e.altKey) return false;
+  if (app.col === 0) {
+    if (e.code === 'Digit1') { if (app.rec) enterNote(NOTE_OFF); return true; }
+    const n = noteFromCode(e.code);
+    if (n) {
+      if (!e.repeat) { held.set(e.code, app.ch); jam(n, app.ch); enterNote(n); }
+      return true;
+    }
+    return false;
+  }
+  if (/^[0-9a-fA-F]$/.test(k)) { enterHex(parseInt(k, 16), setIns); return true; }
+  return false;
+}
+
+export function setStep(s) { app.step = clamp(s, 0, 16); $('step').textContent = app.step; }
+
+grid.addEventListener('mousedown', (e) => {
+  const row = e.target.closest('.prow');
+  if (!row) return;
+  app.row = +row.dataset.row;
+  const cell = e.target.closest('.cell');
+  if (cell) {
+    app.ch = +cell.dataset.ch;
+    const f = e.target.closest('.f');
+    app.col = f ? +f.dataset.col : 0;
+  }
+  updateCursor(false);
+  grid.focus();
+  e.preventDefault();
+});
+
+// ---- on-screen piano (two octaves from the current octave) ----
+export function buildPiano() {
+  const el = $('piano');
+  const whites = [0, 2, 4, 5, 7, 9, 11];
+  const labels = Object.entries(PIANO).reduce((m, [code, s]) => { m[s] = code.replace(/Key|Digit/, ''); return m; }, {});
+  let h = '';
+  for (let o = 0; o < 2; o++) for (const s of whites) h += `<div class="w" data-s="${o * 12 + s}">${labels[o * 12 + s] ?? ''}</div>`;
+  el.innerHTML = h;
+  const ww = 100 / 14;
+  for (let o = 0; o < 2; o++) for (const s of [1, 3, 6, 8, 10]) {
+    const wi = whites.findIndex((w) => w > s) + o * 7;
+    const b = document.createElement('div');
+    b.className = 'b';
+    b.dataset.s = o * 12 + s;
+    b.textContent = labels[o * 12 + s] ?? '';
+    b.style.left = `calc(${wi * ww}% - ${ww * 0.32}%)`;
+    b.style.width = `${ww * 0.64}%`;
+    el.appendChild(b);
+  }
+}
+
+$('piano').addEventListener('pointerdown', (e) => {
+  const k = e.target.closest('[data-s]');
+  if (!k) return;
+  e.preventDefault();
+  const n = (app.octave - 1) * 12 + +k.dataset.s + 1;
+  if (n < 1 || n > 96) return;
+  k.classList.add('down');
+  const ch = app.ch;
+  jam(n, ch);
+  if (app.rec && app.col === 0) enterNote(n);
+  const up = () => { k.classList.remove('down'); jamOff(ch); window.removeEventListener('pointerup', up); };
+  window.addEventListener('pointerup', up);
+});
+
+$('step-dn').onclick = () => setStep(app.step - 1);
+$('step-up').onclick = () => setStep(app.step + 1);
+
+registerView({ render, onPos, onLevels, updateHint });
+export { updateHint, grid };

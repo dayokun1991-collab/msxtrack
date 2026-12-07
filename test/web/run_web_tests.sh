@@ -16,7 +16,7 @@ if node -e "require('playwright')" 2>/dev/null; then
   sleep 1
   OUT=$(mktemp -d)
   node test/web/ui_smoke.cjs "http://localhost:$PORT/" "$OUT" || status=1
-  kill $SERVER
+  kill $SERVER 2>/dev/null || true
   rm -rf "$OUT"
 else
   echo "(playwright not installed: skipping the browser test)"

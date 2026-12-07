@@ -1,4 +1,4 @@
-// End-to-end test of MSXTRACK Web in headless Chromium (Playwright).
+// End-to-end test of MSXTRACK Studio (the web version) in headless Chromium.
 // usage: node test/web/ui_smoke.cjs http://localhost:8765/ <download dir>
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -11,7 +11,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
 
 (async () => {
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, acceptDownloads: true });
+  const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, acceptDownloads: true });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -19,77 +19,163 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await page.waitForFunction(() => window.msxtrack && window.msxtrack.app.song.name === 'DEMO TUNE');
-  const app = (expr) => page.evaluate(expr);
+  const ev = (f, ...a) => page.evaluate(f, ...a);
+  const cell = (p, r, v) => ev(([p, r, v]) => window.msxtrack.app.song.getCell(p, r, v), [p, r, v]);
+  const S = () => window.msxtrack.app;
 
-  check('demo song loaded', true);
-  check('pattern shows the bass', (await page.textContent('#grid')).includes('A-2'));
+  check('demo loaded into the rack', (await page.locator('.rk-row').count()) >= 5);
+  check('playlist shows 5 blocks', (await page.locator('.pl-block').count()) === 5);
 
-  // playback through the AudioWorklet
-  await page.click('#btn-play-song');
-  await page.waitForTimeout(1500);
-  const pos = await app(() => ({ playing: window.msxtrack.app.playing, row: window.msxtrack.app.playRow }));
-  check('song plays', pos.playing === 1 && pos.row > 0, `row ${pos.row}`);
-  await page.keyboard.press('Escape');
+  // ---- playback: pattern mode loops the selected pattern, song mode plays the playlist ----
+  await page.click('#btn-play');
+  await page.waitForTimeout(1200);
+  let st = await ev(() => ({ p: window.msxtrack.app.playing, row: window.msxtrack.app.playRow, pp: window.msxtrack.app.playPat }));
+  check('PAT mode loops the selected pattern', st.p === 2 && st.row > 0 && st.pp === 0, JSON.stringify(st));
+  await page.keyboard.press('Space');
   await page.waitForTimeout(200);
-  check('Esc stops', (await app(() => window.msxtrack.app.playing)) === 0);
+  check('Space stops', (await ev(() => window.msxtrack.app.playing)) === 0);
+  await page.click('#mode-song');
+  await page.click('#btn-play');
+  await page.waitForTimeout(1200);
+  st = await ev(() => ({ p: window.msxtrack.app.playing, ord: window.msxtrack.app.playOrd }));
+  check('SONG mode plays the playlist', st.p === 1 && st.ord >= 0, JSON.stringify(st));
+  check('LCD clock runs', !(await page.textContent('#lcd-time')).startsWith('001:1:1'));
+  await page.click('#btn-stop');
+  await page.click('#mode-pat');
 
-  // note entry with the keyboard
-  await page.click('#grid .prow[data-row="1"] .cell[data-ch="0"] .f[data-col="0"]');
-  await page.keyboard.press('KeyQ');                 // C-5 at octave 4
-  const c1 = await app(() => window.msxtrack.app.song.getCell(0, 1, 0));
-  check('Q types C-5 with instrument 1', c1.note === 49 && c1.ins === 1, JSON.stringify(c1));
-  check('cursor moved down one row', (await app(() => window.msxtrack.app.row)) === 2);
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');           // effect column
-  await page.keyboard.press('ArrowUp');
-  await page.keyboard.type('442');
-  const c2 = await app(() => window.msxtrack.app.song.getCell(0, 1, 0));
-  check('effect 442 entered', c2.fx === 4 && c2.param === 0x42, JSON.stringify(c2));
-  await page.keyboard.press('ArrowUp');
-  check('hint names the effect under the cursor', (await page.textContent('#hint')).includes('Vibrato'));
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Control+z');
-  check('Ctrl+Z undoes the last digit', (await app(() => window.msxtrack.app.song.getCell(0, 1, 0).param)) === 0x40);
-  await page.keyboard.press('Control+Shift+z');
-  check('Ctrl+Shift+Z redoes it', (await app(() => window.msxtrack.app.song.getCell(0, 1, 0).param)) === 0x42);
+  // ---- a new empty pattern to work on ----
+  await page.click('#pat-new');
+  const pat = await ev(() => window.msxtrack.app.pat);
+  check('+ makes an empty pattern', pat >= 3 && (await ev((p) => window.msxtrack.app.song.patternEmpty(p), pat)));
 
-  // instrument editor
-  await page.click('#ins-list button[data-i="2"]');
-  check('instrument 2 selected', (await page.inputValue('#ins-name')) === 'PLUCK');
-  const bar = await page.locator('#steps .bar[data-step="0"]').boundingBox();
-  await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height * 0.5);
+  // ---- channel rack ----
+  const plucks = page.locator('.rk-row', { has: page.locator('.rk-name', { hasText: 'PLUCK' }) });
+  await plucks.locator('.st[data-r="2"]').click();
+  let c = await cell(pat, 2, 0);
+  check('a step writes the channel\'s note on its voice', c.note === 49 && c.ins === 2, JSON.stringify(c));
+  const kick = page.locator('.rk-row', { has: page.locator('.rk-name', { hasText: 'KICK' }) });
+  const a = await kick.locator('.st[data-r="4"]').boundingBox();
+  const b = await kick.locator('.st[data-r="7"]').boundingBox();
+  await page.mouse.move(a.x + 5, a.y + 5);
   await page.mouse.down();
+  await page.mouse.move(b.x + 5, b.y + 5, { steps: 6 });
   await page.mouse.up();
-  const v0 = await app(() => window.msxtrack.app.song.stepByte(2, 0, 0));
-  check('dragging the volume bar sets the volume', v0 >= 7 && v0 <= 8, `vol ${v0}`);
+  const kicks = [];
+  for (let r = 4; r <= 7; r++) kicks.push((await cell(pat, r, 2)).ins);
+  check('dragging paints steps', kicks.every((i) => i === 6), kicks.join(','));
+  await page.keyboard.press('Control+z');
+  check('one Ctrl+Z undoes the whole paint stroke', (await cell(pat, 5, 2)).note === 0 && (await cell(pat, 2, 0)).note === 49);
+  await plucks.locator('.st[data-r="2"]').click();
+  check('clicking a lit step clears it', (await cell(pat, 2, 0)).note === 0);
 
-  // save .MTK, then open it again
+  // ---- piano roll ----
+  await page.click('#tab-roll');
+  await page.click('.voices [data-voice="0"]');
+  await ev(() => { document.getElementById('pr-scroll').scrollTop = (96 - 60) * 12; });
+  const grid = await page.locator('#pr-grid').boundingBox();
+  const at = (row, note) => ({ x: grid.x + row * 22 + 6, y: grid.y + (96 - note) * 12 + 6 });
+  const g = () => page.locator('#pr-grid').boundingBox();
+  let p0 = at(0, 52);
+  await page.mouse.move(p0.x, p0.y);
+  await page.mouse.down();
+  let p1 = at(3, 52);
+  await page.mouse.move(p1.x, p1.y, { steps: 4 });
+  await page.mouse.up();
+  c = await cell(pat, 0, 0);
+  let off = await cell(pat, 4, 0);
+  check('drawing a note: start and length', c.note === 52 && off.note === 97, `${c.note} / off ${off.note}`);
+  // resize from its end
+  p0 = at(3, 52); p0.x = grid.x + 4 * 22 - 3;
+  p1 = at(7, 52);
+  await page.mouse.move(p0.x, p0.y);
+  await page.mouse.down();
+  await page.mouse.move(p1.x, p1.y, { steps: 4 });
+  await page.mouse.up();
+  check('dragging the end resizes it', (await cell(pat, 4, 0)).note === 0 && (await cell(pat, 8, 0)).note === 97);
+  // move it
+  p0 = at(1, 52); p1 = at(9, 54);
+  await page.mouse.move(p0.x, p0.y);
+  await page.mouse.down();
+  await page.mouse.move(p1.x, p1.y, { steps: 6 });
+  await page.mouse.up();
+  c = await cell(pat, 8, 0);
+  check('dragging moves it in time and pitch', (await cell(pat, 0, 0)).note === 0 && c.note === 54 && (await cell(pat, 16, 0)).note === 97, JSON.stringify(c));
+  // delete with a right-click
+  p0 = at(10, 54);
+  await page.mouse.click(p0.x, p0.y, { button: 'right' });
+  check('right-click deletes it', (await cell(pat, 8, 0)).note === 0 && (await cell(pat, 16, 0)).note === 0);
+
+  // ---- playlist ----
+  const len0 = await ev(() => window.msxtrack.app.song.length);
+  await page.locator('.pl-empty').first().click();
+  check('clicking after the end adds the selected pattern', (await ev(() => window.msxtrack.app.song.length)) === len0 + 1
+    && (await ev((n) => window.msxtrack.app.song.order(n), len0)) === pat);
+  await page.locator(`.pl-block[data-i="${len0}"]`).click({ button: 'right' });
+  check('right-click removes a block', (await ev(() => window.msxtrack.app.song.length)) === len0);
+  const orders = () => ev(() => Array.from({ length: window.msxtrack.app.song.length }, (_, i) => window.msxtrack.app.song.order(i)).join(','));
+  const before = await orders();
+  const b0 = await page.locator('.pl-block[data-i="0"]').boundingBox();
+  await page.mouse.move(b0.x + 20, b0.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(b0.x + 20 + 128, b0.y + 40, { steps: 8 });
+  await page.mouse.up();
+  check('dragging a block moves it', (await orders()) === '1,1,0,2,2', `${before} -> ${await orders()}`);
+  const b4 = await page.locator('.pl-block[data-i="4"]').boundingBox();
+  await page.keyboard.down('Shift');
+  await page.mouse.move(b4.x + 20, b4.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(b4.x + 20 - 256, b4.y + 40, { steps: 8 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  check('Shift+drag copies a block', (await orders()) === '2,1,1,0,2,2', await orders());
+  await page.locator('.pl-tick[data-i="3"]').click();
+  check('clicking the ruler sets the loop point', (await ev(() => window.msxtrack.app.song.loop)) === 3);
+  await page.locator('.pl-block[data-i="1"]').click();
+  check('clicking a block selects its pattern', (await ev(() => window.msxtrack.app.pat)) === 1);
+
+  // ---- tracker still works ----
+  await page.click('#tab-tracker');
+  await page.click('#grid .prow[data-row="1"] .cell[data-ch="0"] .f[data-col="0"]');
+  await page.keyboard.press('KeyQ');
+  check('tracker: Q types C-5', (await cell(1, 1, 0)).note === 49);
+
+  // ---- save and open ----
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btn-save')]);
-  const mtkPath = path.join(outDir, 'ui_test.mtk');
-  await dl.saveAs(mtkPath);
-  const bytes = fs.readFileSync(mtkPath);
-  check('saved .MTK has the MSXTRACK header', bytes.subarray(0, 6).toString() === 'MSXTRK' && bytes[6] === 1);
+  const mtk = path.join(outDir, 'ui_test.mtk');
+  await dl.saveAs(mtk);
+  check('saved .MTK', fs.readFileSync(mtk).subarray(0, 6).toString() === 'MSXTRK');
   await page.click('#btn-new');
   await page.waitForFunction(() => window.msxtrack.app.song.name === 'SONG');
-  check('New song', true);
-  page.once('dialog', (d) => d.accept());
-  await page.setInputFiles('#file-open', mtkPath);
+  await page.setInputFiles('#file-open', mtk);
   await page.waitForFunction(() => window.msxtrack.app.song.name === 'DEMO TUNE');
-  const back = await app(() => window.msxtrack.app.song.getCell(0, 1, 0));
-  check('reopened song keeps the edits', back.note === 49 && back.fx === 4 && back.param === 0x42);
+  check('reopened song keeps the playlist and edits', (await orders()) === '2,1,1,0,2,2' && (await cell(1, 1, 0)).note === 49);
 
-  // export
-  for (const fmt of ['mp3', 'wav']) {
+  // ---- export: mono MP3, then stereo WAV with the mixer ----
+  const exportAs = async (fmt) => {
     await page.click('#btn-export');
     await page.check(`input[name=fmt][value=${fmt}]`);
     const [d] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('#exp-go')]);
     const p = path.join(outDir, `ui_test.${fmt}`);
     await d.saveAs(p);
-    const size = fs.statSync(p).size;
-    check(`export ${fmt.toUpperCase()}`, size > 50000, `${size} bytes`);
     await page.click('#dlg-export button[value=cancel]');
-  }
+    return p;
+  };
+  const mp3 = await exportAs('mp3');
+  check('export MP3', fs.statSync(mp3).size > 50000, `${fs.statSync(mp3).size} bytes`);
+  await page.click('#v-mixer');
+  await ev(() => {
+    const pan = document.querySelector('.mx-strip[data-v="0"] .mx-pan');
+    pan.value = -100; pan.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  check('mixer pans voice A left', (await ev(() => window.msxtrack.app.mixer.pan[0])) === -1);
+  const wav = await exportAs('wav');
+  const w = fs.readFileSync(wav);
+  check('mixer gives a stereo WAV', w.readUInt16LE(22) === 2, `${w.readUInt16LE(22)} channels`);
+  let diff = 0;
+  for (let i = 44; i < w.length - 4; i += 4) diff += Math.abs(w.readInt16LE(i) - w.readInt16LE(i + 2));
+  check('left and right differ', diff > 1e6, `${diff}`);
+  await page.click('.mx-strip[data-v="1"] .mx-solo');
+  check('solo mutes the other voices', JSON.stringify(await ev(() => window.msxtrack.app.mute)) === '[true,false,true]');
 
   check('no errors in the page', errors.length === 0, errors.join(' | '));
   await page.screenshot({ path: path.join(outDir, 'ui_test.png') });

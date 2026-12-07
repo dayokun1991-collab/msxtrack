@@ -1,0 +1,292 @@
+// Shared state, audio, undo and storage for all the windows of MSXTRACK Web.
+import { Song, clamp, NINS, MAXPAT } from './mtk.js';
+
+export const $ = (id) => document.getElementById(id);
+export const hex = (v, n = 2) => v.toString(16).toUpperCase().padStart(n, '0');
+const STORE_KEY = 'msxtrack-web-song';
+const UI_KEY = 'msxtrack-web-ui';
+
+// piano keys by physical position (works with any keyboard layout)
+export const PIANO = {
+  KeyZ: 0, KeyS: 1, KeyX: 2, KeyD: 3, KeyC: 4, KeyV: 5, KeyG: 6, KeyB: 7, KeyH: 8, KeyN: 9, KeyJ: 10, KeyM: 11,
+  KeyQ: 12, Digit2: 13, KeyW: 14, Digit3: 15, KeyE: 16, KeyR: 17, Digit5: 18, KeyT: 19, Digit6: 20,
+  KeyY: 21, Digit7: 22, KeyU: 23, KeyI: 24, Digit9: 25, KeyO: 26, Digit0: 27, KeyP: 28,
+};
+
+export const app = {
+  song: new Song(),
+  pat: 0,                      // the pattern being edited
+  ord: 0,                      // the selected song position (playlist)
+  row: 0, ch: 0, col: 0,       // tracker cursor
+  mode: 'pat',                 // transport: 'pat' loops the pattern, 'song' plays the playlist
+  view: 'rack',                // editor window: rack | roll | tracker
+  rollVoice: 0,
+  octave: 4, ins: 1, step: 1, rec: true, follow: true, hz: 60,
+  playing: 0, playOrd: -1, playRow: -1, playPat: -1,
+  mute: [false, false, false],
+  mixer: { gain: [1, 1, 1], pan: [0, 0, 0] },
+  rack: [],                    // channel rack: [{ ins, voice, note }]
+  undo: [], redo: [],
+  saved: true,
+  clipTrack: null, clipPattern: null, clipIns: null,
+  shownStep: -1,
+};
+
+// ---- windows register here to be redrawn ----
+const views = [];
+export function registerView(v) { views.push(v); }
+export function renderAll() {
+  clampSelection();
+  for (const v of views) v.render?.();
+}
+export function emit(name, data) { for (const v of views) v[name]?.(data); }
+
+export function clampSelection() {
+  const s = app.song;
+  app.ord = clamp(app.ord, 0, s.length - 1);
+  app.pat = clamp(app.pat, 0, MAXPAT - 1);
+  app.row = clamp(app.row, 0, s.patlen - 1);
+  app.ins = clamp(app.ins, 1, NINS - 1);
+}
+
+// ---------------------------------------------------------------------------
+// audio
+// ---------------------------------------------------------------------------
+export const audio = {
+  ctx: null, node: null, ready: null, volume: 0.8,
+  ensure() {
+    if (this.ready) return this.ready;
+    this.ready = (async () => {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx || !('audioWorklet' in Ctx.prototype)) throw new Error('This browser cannot play the sound (no AudioWorklet).');
+      this.ctx = new Ctx({ latencyHint: 'interactive' });
+      await this.ctx.audioWorklet.addModule(new URL('./worklet.js', import.meta.url));
+      this.node = new AudioWorkletNode(this.ctx, 'msxtrack', { numberOfInputs: 0, outputChannelCount: [2] });
+      this.node.connect(this.ctx.destination);
+      this.node.port.onmessage = (e) => onAudioMessage(e.data);
+      this.send({ type: 'song', data: app.song.data });
+      this.send({ type: 'hz', hz: app.hz });
+      this.send({ type: 'volume', volume: this.volume });
+      this.send({ type: 'mute', mute: app.mute });
+      this.send({ type: 'mix', ...app.mixer });
+    })();
+    this.ready.catch((err) => { showStatus(err.message); this.ready = null; });
+    return this.ready;
+  },
+  send(msg) { if (this.node) this.node.port.postMessage(msg); },
+  async cmd(msg) {
+    await this.ensure();
+    if (this.ctx.state !== 'running') await this.ctx.resume();
+    this.send(msg);
+  },
+};
+
+function onAudioMessage(m) {
+  if (m.type === 'pos') {
+    app.playing = m.playing;
+    app.playRow = m.playing ? m.row : -1;
+    if (m.playing === 1) {
+      app.playOrd = m.ord;
+      app.playPat = app.song.order(m.ord);
+      if (app.follow && (app.ord !== m.ord || app.pat !== app.playPat)) {
+        app.ord = m.ord;
+        app.pat = app.playPat;
+        renderAll();
+      }
+    } else if (!m.playing) { app.playOrd = -1; app.playPat = -1; }
+    emit('onPos');
+  } else if (m.type === 'levels') {
+    emit('onLevels', m);
+  }
+}
+
+// play the current pattern (PAT) or the playlist from the selected position (SONG)
+export function play(fromRow = false) {
+  if (app.mode === 'pat') {
+    app.playPat = app.pat;
+    audio.cmd({ type: 'playpat', pat: app.pat, row: fromRow ? app.row : 0 });
+  } else {
+    audio.cmd({ type: 'play', mode: 1, ord: app.ord, row: fromRow ? app.row : 0 });
+  }
+}
+export function stop() { audio.cmd({ type: 'stop' }); }
+export function togglePlay() { if (app.playing) stop(); else play(); }
+
+export async function jam(note, voice, cut = 0xff, ins = app.ins) {
+  await audio.cmd({ type: 'jam', ch: voice, note, iv: ins << 4, fl: 0, par: 0, cut });
+}
+export function jamOff(voice) { audio.send({ type: 'jamoff', ch: voice }); }
+
+export function setMute(mute) {
+  app.mute = mute;
+  audio.send({ type: 'mute', mute: app.mute });
+  emit('onMute');
+}
+
+export function setMixer() {
+  audio.send({ type: 'mix', ...app.mixer });
+  saveUI();
+}
+
+// ---------------------------------------------------------------------------
+// editing and undo
+// ---------------------------------------------------------------------------
+export function songChanged() {
+  audio.send({ type: 'song', data: app.song.data });
+  app.saved = false;
+  autosave();
+}
+
+// all song edits go through here: undo snapshot, then sync and redraw
+export function edit(fn, redraw = true) {
+  const before = app.song.data.slice();
+  if (fn() === false) return false;
+  pushUndo(before);
+  songChanged();
+  if (redraw) renderAll();
+  return true;
+}
+
+export function pushUndo(before) {
+  app.undo.push(before);
+  if (app.undo.length > 200) app.undo.shift();
+  app.redo.length = 0;
+}
+
+export function undoRedo(redo) {
+  const from = redo ? app.redo : app.undo, to = redo ? app.undo : app.redo;
+  if (!from.length) { showStatus(`Nothing to ${redo ? 'redo' : 'undo'}`); return; }
+  to.push(app.song.data.slice());
+  app.song.data.set(from.pop());
+  songChanged();
+  renderAll();
+  showStatus(redo ? 'Redone' : 'Undone');
+}
+
+// ---------------------------------------------------------------------------
+// songs
+// ---------------------------------------------------------------------------
+export function loadSong(song, label, rack = null) {
+  stop();
+  app.song = song;
+  app.undo.length = 0;
+  app.redo.length = 0;
+  app.ord = 0; app.row = 0;
+  app.pat = song.order(0);
+  app.saved = true;
+  app.rack = rack || deriveRack(song);
+  audio.send({ type: 'song', data: song.data });
+  autosave();
+  saveUI();
+  renderAll();
+  if (label) showStatus(label);
+}
+
+export async function fetchSong(name) {
+  const r = await fetch(new URL(`../songs/${name}`, import.meta.url));
+  if (!r.ok) throw new Error(`Could not load ${name}`);
+  return Song.fromMTK(await r.arrayBuffer());
+}
+
+export function confirmDiscard() {
+  return app.saved || window.confirm('The current song has changes that are not saved as .MTK. Throw them away?');
+}
+
+// The instrument each row of a voice plays: the last instrument number
+// written on that voice in the pattern (0 = not known yet).
+export function voiceInstruments(pat, voice) {
+  const len = app.song.patlen, out = new Array(len);
+  let ins = 0;
+  for (let r = 0; r < len; r++) {
+    const c = app.song.getCell(pat, r, voice);
+    if (c.ins) ins = c.ins;
+    out[r] = ins;
+  }
+  return out;
+}
+
+// Build the channel rack from the notes in a song: one channel per
+// instrument and voice, tuned to the note it plays most.
+export function deriveRack(song) {
+  const combos = new Map();
+  for (let p = 0; p < MAXPAT; p++) {
+    if (song.patternEmpty(p)) continue;
+    for (let v = 0; v < 3; v++) {
+      let ins = 0;
+      for (let r = 0; r < song.patlen; r++) {
+        const c = song.getCell(p, r, v);
+        if (c.ins) ins = c.ins;
+        if (c.note && c.note < 97 && ins) {
+          const key = `${v}:${ins}`;
+          const e = combos.get(key) || { voice: v, ins, notes: new Map() };
+          e.notes.set(c.note, (e.notes.get(c.note) || 0) + 1);
+          combos.set(key, e);
+        }
+      }
+    }
+  }
+  if (!combos.size) {
+    return [
+      { ins: 6, voice: 2, note: 25 }, { ins: 7, voice: 2, note: 37 }, { ins: 8, voice: 2, note: 61 },
+      { ins: 3, voice: 1, note: 25 }, { ins: 2, voice: 0, note: 49 },
+    ];
+  }
+  return [...combos.values()]
+    .sort((a, b) => b.voice - a.voice || a.ins - b.ins)
+    .map((e) => ({ ins: e.ins, voice: e.voice, note: [...e.notes].sort((x, y) => y[1] - x[1])[0][0] }));
+}
+
+// ---------------------------------------------------------------------------
+// storage and status
+// ---------------------------------------------------------------------------
+let saveTimer = 0;
+export function autosave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      const b = app.song.toMTK();
+      let s = '';
+      for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+      localStorage.setItem(STORE_KEY, JSON.stringify({ mtk: btoa(s), saved: app.saved }));
+    } catch { /* storage unavailable: nothing to do */ }
+  }, 400);
+}
+
+export function restoreSong() {
+  try {
+    const j = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+    if (!j) return null;
+    const bin = atob(j.mtk);
+    const b = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+    return { song: Song.fromMTK(b), saved: !!j.saved };
+  } catch { return null; }
+}
+
+// window layout, rack and mixer are kept per browser (not in the .MTK file)
+export function saveUI() {
+  try {
+    localStorage.setItem(UI_KEY, JSON.stringify({
+      rack: app.rack, mixer: app.mixer, view: app.view, mode: app.mode, rollVoice: app.rollVoice,
+    }));
+  } catch { /* storage unavailable */ }
+}
+
+export function restoreUI() {
+  try { return JSON.parse(localStorage.getItem(UI_KEY) || 'null'); } catch { return null; }
+}
+
+let statusTimer = 0;
+export function showStatus(text) {
+  const el = $('status');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+export function setVal(id, v) { const el = $(id); if (el && document.activeElement !== el) el.value = v; }
+
+// colour of an instrument (the same in every window)
+export function insColor(i, light = 62) { return `hsl(${(i * 47 + 20) % 360} 75% ${light}%)`; }
+export function patColor(p, light = 46) { return `hsl(${(p * 67 + 200) % 360} 55% ${light}%)`; }

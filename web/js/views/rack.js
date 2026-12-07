@@ -1,0 +1,172 @@
+// Channel rack: an FL-style step sequencer. Each channel is an instrument
+// played on one of the MSX's 3 voices at a default note; a lit step is a
+// note of that instrument in the pattern.
+import { noteName, MAXPAT, clamp } from '../mtk.js';
+import {
+  app, $, hex, edit, registerView, renderAll, songChanged, pushUndo, insColor, jam, jamOff,
+  voiceInstruments, saveUI, showStatus,
+} from '../core.js';
+import { setIns } from './instrument.js';
+
+const rows = $('rk-rows');
+const VOICES = ['A', 'B', 'C'];
+
+function render() {
+  if (app.view !== 'rack') return;
+  const s = app.song, len = s.patlen, p = app.pat;
+  const insOf = [0, 1, 2].map((v) => voiceInstruments(p, v));
+  let h = '';
+  app.rack.forEach((ch, i) => {
+    let st = '';
+    for (let r = 0; r < len; r++) {
+      const c = s.getCell(p, r, ch.voice);
+      const isNote = c.note && c.note < 97;
+      const mine = isNote && insOf[ch.voice][r] === ch.ins;
+      const cls = mine ? (c.note === ch.note ? ' on' : ' on alt') : isNote ? ' busy' : c.note === 97 ? ' off' : '';
+      const title = mine ? noteName(c.note) : isNote ? `voice ${VOICES[ch.voice]} plays ${s.insName(insOf[ch.voice][r]) || '?'} here` : `step ${r + 1}`;
+      st += `<button class="st g${(r >> 2) & 1}${cls}" data-r="${r}" title="${title}" aria-pressed="${mine}"></button>`;
+    }
+    h += `<div class="rk-row${ch.ins === app.ins ? ' sel' : ''}" data-i="${i}" style="--c:${insColor(ch.ins)}">
+      <select class="rk-voice" aria-label="Voice" title="MSX voice">${VOICES.map((n, v) => `<option value="${v}"${v === ch.voice ? ' selected' : ''}>${n}</option>`).join('')}</select>
+      <button class="rk-name" title="Select ${s.insName(ch.ins)} (channel settings on the right)">${s.insName(ch.ins) || `Ins ${hex(ch.ins, 1)}`}</button>
+      <span class="rk-note"><button class="rk-dn" aria-label="Lower note">−</button><span title="Note for new steps">${noteName(ch.note)}</span><button class="rk-up" aria-label="Higher note">+</button></span>
+      <div class="rk-steps" style="--n:${len}">${st}</div>
+      <button class="rk-roll" title="Open in the piano roll">♫</button>
+      <button class="rk-del" title="Remove from the rack (the notes stay)">×</button>
+    </div>`;
+  });
+  rows.innerHTML = h;
+  onPos();
+}
+
+function onPos() {
+  if (app.view !== 'rack') return;
+  rows.querySelectorAll('.st.now').forEach((b) => b.classList.remove('now'));
+  if (app.playing && app.playPat === app.pat) {
+    rows.querySelectorAll(`.st[data-r="${app.playRow}"]`).forEach((b) => b.classList.add('now'));
+  }
+}
+
+// ---- steps: click to toggle, drag to paint ----
+function setStep(ch, r, on) {
+  const s = app.song, p = app.pat;
+  const c = s.getCell(p, r, ch.voice);
+  if (on) { c.note = ch.note; c.ins = ch.ins; c.vol = null; }
+  else { c.note = 0; c.ins = 0; c.vol = null; }
+  s.setCell(p, r, ch.voice, c);
+}
+
+function stepIsMine(ch, r) {
+  const c = app.song.getCell(app.pat, r, ch.voice);
+  return c.note && c.note < 97 && voiceInstruments(app.pat, ch.voice)[r] === ch.ins;
+}
+
+rows.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('.st');
+  if (!b || e.button !== 0) return;
+  e.preventDefault();
+  const ch = app.rack[+b.closest('.rk-row').dataset.i];
+  const paintOn = !stepIsMine(ch, +b.dataset.r);
+  const before = app.song.data.slice();
+  const done = new Set();
+  const apply = (btn) => {
+    const r = +btn.dataset.r;
+    if (done.has(r)) return;
+    done.add(r);
+    setStep(ch, r, paintOn);
+    if (paintOn) jam(ch.note, ch.voice, 8, ch.ins);
+    songChanged();
+    render();
+  };
+  apply(b);
+  const move = (ev) => {
+    const t = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.st');
+    if (t && t.closest('.rk-row') && app.rack[+t.closest('.rk-row').dataset.i] === ch) apply(t);
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    pushUndo(before);
+    renderAll();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+});
+
+rows.addEventListener('click', (e) => {
+  const row = e.target.closest('.rk-row');
+  if (!row) return;
+  const i = +row.dataset.i, ch = app.rack[i];
+  if (e.target.closest('.rk-name')) setIns(ch.ins);
+  else if (e.target.closest('.rk-dn, .rk-up')) retune(ch, ch.note + (e.target.closest('.rk-up') ? 1 : -1));
+  else if (e.target.closest('.rk-roll')) {
+    app.rollVoice = ch.voice;
+    app.ins = ch.ins;
+    document.getElementById('tab-roll').click();
+  } else if (e.target.closest('.rk-del')) {
+    app.rack.splice(i, 1);
+    saveUI();
+    render();
+    showStatus('Channel removed from the rack; its notes stay in the patterns');
+  }
+});
+
+rows.addEventListener('pointerdown', (e) => {   // hear the channel when its name is pressed
+  const b = e.target.closest('.rk-name');
+  if (!b) return;
+  const ch = app.rack[+b.closest('.rk-row').dataset.i];
+  jam(ch.note, ch.voice, 0xff, ch.ins);
+  const up = () => { jamOff(ch.voice); window.removeEventListener('pointerup', up); };
+  window.addEventListener('pointerup', up);
+});
+
+// a new note for the channel: steps at the old note move with it
+function retune(ch, note) {
+  note = clamp(note, 1, 96);
+  const old = ch.note, p = app.pat, insOf = voiceInstruments(p, ch.voice);
+  edit(() => {
+    for (let r = 0; r < app.song.patlen; r++) {
+      const c = app.song.getCell(p, r, ch.voice);
+      if (c.note === old && insOf[r] === ch.ins) { c.note = note; app.song.setCell(p, r, ch.voice, c); }
+    }
+  });
+  ch.note = note;
+  saveUI();
+  jam(note, ch.voice, 12, ch.ins);
+  render();
+}
+
+// moving a channel to another voice moves its notes in every pattern
+rows.addEventListener('change', (e) => {
+  const sel = e.target.closest('.rk-voice');
+  if (!sel) return;
+  const ch = app.rack[+sel.closest('.rk-row').dataset.i], to = +sel.value, from = ch.voice;
+  if (to === from) return;
+  edit(() => {
+    for (let p = 0; p < MAXPAT; p++) {
+      const insOf = voiceInstruments(p, from);
+      for (let r = 0; r < app.song.patlen; r++) {
+        const c = app.song.getCell(p, r, from);
+        if (c.note && c.note < 97 && insOf[r] === ch.ins) {
+          app.song.setCell(p, r, to, { ...c, ins: ch.ins });
+          app.song.setCell(p, r, from, { note: 0, ins: 0, vol: null, fx: null, param: 0 });
+        }
+      }
+    }
+  });
+  ch.voice = to;
+  saveUI();
+  showStatus(`${app.song.insName(ch.ins)} now plays on voice ${VOICES[to]}`);
+});
+
+$('rk-add').onclick = () => {
+  const used = [0, 0, 0];
+  app.rack.forEach((c) => used[c.voice]++);
+  const voice = used.indexOf(Math.min(...used));
+  app.rack.push({ ins: app.ins, voice, note: (app.octave) * 12 + 1 });
+  saveUI();
+  render();
+  showStatus(`${app.song.insName(app.ins)} added on voice ${VOICES[voice]}`);
+};
+
+registerView({ render, onPos, onInsChanged: render });

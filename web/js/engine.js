@@ -70,6 +70,18 @@ export class Engine {
     this.playing = mode;
   }
 
+  // loop any pattern, also one that is not in the song yet
+  playPattern(pat, row) {
+    this.resetChans();
+    this.speed = this.data[S_SPEED];
+    this.tick = 1;
+    this.patptr = this.patAddr(pat);
+    this.row = row < this.data[S_PATLEN] ? row : 0;
+    this.envMan = 0;
+    this.rowFlag = 0;
+    this.playing = 2;
+  }
+
   playStop() { this.playing = 0; this.resetChans(); }
 
   // one video frame: sequencer + instruments, then the register image

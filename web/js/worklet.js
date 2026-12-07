@@ -11,7 +11,7 @@ class MsxTrackProcessor extends AudioWorkletProcessor {
     this.synth.onFrame = (e) => {
       if (e.rowFlag) {
         e.rowFlag = 0;
-        this.port.postMessage({ type: 'pos', ord: e.dispOrd, row: e.dispRow, playing: e.playing });
+        this.port.postMessage({ type: 'pos', ord: e.playing === 2 ? -1 : e.dispOrd, row: e.dispRow, playing: e.playing });
       }
       if (++this.frames % 2 === 0) {
         this.port.postMessage({
@@ -29,6 +29,8 @@ class MsxTrackProcessor extends AudioWorkletProcessor {
     switch (m.type) {
       case 'song': this.synth.setSong(m.data); break;
       case 'play': e.playStart(m.mode, m.ord, m.row); this.port.postMessage({ type: 'pos', ord: m.ord, row: m.row, playing: m.mode }); break;
+      case 'playpat': e.playPattern(m.pat, m.row); this.port.postMessage({ type: 'pos', ord: -1, row: m.row, playing: 2 }); break;
+      case 'mix': this.synth.psg.setMix(m.gain, m.pan); break;
       case 'stop': e.playStop(); this.port.postMessage({ type: 'pos', ord: e.ordpos, row: e.row, playing: 0 }); break;
       case 'jam': e.jam(m.ch, m.note, m.iv, m.fl, m.par, m.cut); break;
       case 'jamoff': if (!e.playing) e.ch[m.ch].active = 0; break;
@@ -40,10 +42,10 @@ class MsxTrackProcessor extends AudioWorkletProcessor {
 
   process(inputs, outputs) {
     const out = outputs[0];
-    const left = out[0];
-    this.synth.process(left, left.length);
+    const left = out[0], right = out[1] || null;
+    this.synth.process(left, left.length, right);
     for (let i = 0; i < left.length; i++) left[i] *= this.volume;
-    for (let c = 1; c < out.length; c++) out[c].set(left);
+    if (right) for (let i = 0; i < right.length; i++) right[i] *= this.volume;
     return true;
   }
 }

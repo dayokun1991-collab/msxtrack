@@ -33,8 +33,8 @@ export class Synth {
     if (this.onFrame) this.onFrame(e);
   }
 
-  // mono samples into out[0..n)
-  process(out, n) {
+  // samples into outL[0..n) (and outR for stereo)
+  process(outL, n, outR = null) {
     let i = 0;
     while (i < n) {
       if (this.untilFrame <= 0) {
@@ -44,7 +44,7 @@ export class Synth {
         this.untilFrame += this.samplesPerFrame;
       }
       const k = Math.min(n - i, Math.ceil(this.untilFrame));
-      this.psg.render(out, i, k);
+      this.psg.render(outL, outR, i, k);
       this.untilFrame -= k;
       i += k;
     }
