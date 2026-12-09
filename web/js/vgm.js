@@ -1,0 +1,102 @@
+// VGM export: the song as the sound-chip register writes the MSX makes, in
+// the standard VGM 1.61 format (AY-3-8910) that chiptune players and
+// archives use. The song is played twice: the first pass is the intro and
+// the second pass, from the song's loop point, is what players loop.
+import { Engine } from './engine.js';
+import { S_LEN, S_LOOP } from './mtk.js';
+
+export const VGM_RATE = 44100;
+export const MSX_PSG_CLOCK = 1789773;          // 3.579545 MHz / 2
+const MAX_FRAMES = 60 * 60 * 30;               // half an hour is plenty
+
+// frames of register state: [{ regs: Uint8Array(14), r13: bool }], plus where
+// the loop starts and ends (frame indexes)
+export function playFrames(songData) {
+  const e = new Engine(songData.slice());
+  let wraps = 0, wrapAt = [];
+  const setOrd = e.setOrd.bind(e);
+  e.setOrd = (pos) => {
+    if (e.playing === 1 && (pos >= e.data[S_LEN] || pos <= e.ordpos)) wraps++;
+    setOrd(pos);
+  };
+  e.playStart(1, 0, 0);
+  const frames = [];
+  while (frames.length < MAX_FRAMES) {
+    const before = wraps;
+    const trig = e.frame();
+    if (wraps !== before) { wrapAt.push(frames.length); if (wrapAt.length === 2) break; }
+    frames.push({ regs: Uint8Array.from(e.reg.slice(0, 14)), r13: !!trig });
+  }
+  // a song that never loops: it all plays once, no loop
+  return { frames, loopStart: wrapAt.length === 2 ? wrapAt[0] : -1 };
+}
+
+function gd3(tags) {
+  const strs = [tags.title, '', tags.game || '', '', 'MSX', 'MSX', tags.author || '', '', tags.date || '', 'MSXTRACK Studio', tags.notes || ''];
+  const parts = [];
+  for (const s of strs) { for (const ch of s) parts.push(ch.charCodeAt(0) & 0xffff); parts.push(0); }
+  const body = new Uint8Array(parts.length * 2);
+  parts.forEach((c, i) => { body[i * 2] = c & 255; body[i * 2 + 1] = c >> 8; });
+  const out = new Uint8Array(12 + body.length), v = new DataView(out.buffer);
+  out.set([0x47, 0x64, 0x33, 0x20], 0);                 // "Gd3 "
+  v.setUint32(4, 0x100, true);
+  v.setUint32(8, body.length, true);
+  out.set(body, 12);
+  return out;
+}
+
+// songData: the Song's bytes; returns { vgm: Uint8Array, seconds, loopSeconds }
+export function makeVgm(songData, { hz = 60, title = '', date = '' } = {}) {
+  const { frames, loopStart } = playFrames(songData);
+  const perFrame = VGM_RATE / (hz === 50 ? 50.159 : 59.923);
+  const cmd = [];
+  const last = new Int16Array(14).fill(-1);
+  let acc = 0, total = 0, loopOffset = -1, loopSample = 0;
+  const wait = (n) => {
+    while (n > 0) {
+      const k = Math.min(n, 65535);
+      if (k === 735) cmd.push(0x62);
+      else if (k === 882) cmd.push(0x63);
+      else cmd.push(0x61, k & 255, k >> 8);
+      n -= k;
+    }
+  };
+  frames.forEach((f, i) => {
+    if (i === loopStart) {                      // the loop starts from a known state
+      loopOffset = cmd.length;
+      loopSample = total;
+      last.fill(-1);
+    }
+    for (let r = 0; r < 13; r++) {
+      if (f.regs[r] !== last[r]) { cmd.push(0xa0, r, f.regs[r]); last[r] = f.regs[r]; }
+    }
+    if (f.r13) { cmd.push(0xa0, 13, f.regs[13]); last[13] = f.regs[13]; }   // restarts the envelope
+    acc += perFrame;
+    const n = Math.floor(acc);
+    acc -= n;
+    wait(n);
+    total += n;
+  });
+  cmd.push(0x66);
+
+  const tag = gd3({ title, date, notes: 'Made with MSXTRACK Studio' });
+  const head = 0x100, size = head + cmd.length + tag.length;
+  const out = new Uint8Array(size), v = new DataView(out.buffer);
+  out.set([0x56, 0x67, 0x6d, 0x20], 0);                  // "Vgm "
+  v.setUint32(0x04, size - 0x04, true);                  // end of file
+  v.setUint32(0x08, 0x161, true);                        // version 1.61
+  v.setUint32(0x14, head + cmd.length - 0x14, true);     // GD3 tag
+  v.setUint32(0x18, total, true);                        // samples in all
+  if (loopOffset >= 0) {
+    v.setUint32(0x1c, head + loopOffset - 0x1c, true);
+    v.setUint32(0x20, total - loopSample, true);
+  }
+  v.setUint32(0x24, hz === 50 ? 50 : 60, true);
+  v.setUint32(0x34, head - 0x34, true);                  // data starts at 100h
+  v.setUint32(0x74, MSX_PSG_CLOCK, true);                // AY-3-8910 clock
+  out[0x78] = 0x00;                                      // AY8910
+  out[0x79] = 0x00;
+  out.set(cmd, head);
+  out.set(tag, head + cmd.length);
+  return { vgm: out, seconds: total / VGM_RATE, loopSeconds: loopOffset >= 0 ? (total - loopSample) / VGM_RATE : 0 };
+}

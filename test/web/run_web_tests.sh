@@ -9,6 +9,8 @@ status=0
 for s in demo:web/songs/demo.mtk neon_run:songs/neon_run.mtk pixel_sunrise:songs/pixel_sunrise.mtk; do
   node test/web/engine_equiv.mjs "${s#*:}" "test/web/ref/${s%%:*}.log.gz" || status=1
 done
+out=$(node test/web/vgm_test.mjs web/songs/demo.mtk songs/neon_run.mtk songs/pixel_sunrise.mtk) || status=1
+echo "$out" | grep -E "^FAIL|RESULT" | sed 's/^/VGM: /'
 if node -e "require('playwright')" 2>/dev/null; then
   PORT=8765
   (cd web && python3 -m http.server $PORT >/dev/null 2>&1) &

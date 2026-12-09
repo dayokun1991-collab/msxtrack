@@ -210,6 +210,9 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
     && rom.indexOf(Buffer.from(ref)) > 0, `${rom.length} bytes`);
   check('... the audio options are hidden for a ROM', await ev(() => { document.querySelector('input[name=fmt][value=rom]').click(); return document.getElementById('exp-audio').hidden; }));
   await page.keyboard.press('Escape').catch(() => {});
+  const vgmf = await exportAs('vgm');
+  const vg = fs.readFileSync(vgmf);
+  check('export VGM: a VGM 1.61 file for the AY-3-8910', vg.toString('latin1', 0, 4) === 'Vgm ' && vg.readUInt32LE(8) === 0x161 && vg.readUInt32LE(0x74) === 1789773, `${vg.length} bytes`);
   const mp3 = await exportAs('mp3');
   check('export MP3', fs.statSync(mp3).size > 50000, `${fs.statSync(mp3).size} bytes`);
   await page.click('#v-mixer');

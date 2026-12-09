@@ -3,6 +3,7 @@ import { Song, MAXPAT, clamp } from './mtk.js';
 import { FX } from './hints.js';
 import { renderSong, toWav, toMp3 } from './export.js';
 import { makeRom, loadTemplate } from './rom.js';
+import { makeVgm } from './vgm.js';
 import {
   app, $, hex, audio, registerView, renderAll, emit, edit, undoRedo, togglePlay, stop, play, jam, jamOff,
   loadSong, fetchSong, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor,
@@ -233,16 +234,24 @@ const EXP_ABOUT = {
   mp3: 'Played by the same engine and sound chip emulation as on a real MSX.',
   wav: 'Played by the same engine and sound chip emulation as on a real MSX. Uncompressed.',
   rom: 'A cartridge image (up to 32KB) that plays the song on any MSX, or in an emulator such as openMSX or WebMSX. SPACE stops and starts it.',
+  vgm: 'The sound chip\'s register writes (VGM 1.61, AY-3-8910) for VGM players such as foobar2000 or VGMPlay. Loops at the song\'s loop point; uses the 50/60 Hz setting.',
 };
 function expFormat() {
   const fmt = dlgExport.querySelector('input[name=fmt]:checked').value;
   $('exp-about').textContent = EXP_ABOUT[fmt];
-  $('exp-audio').hidden = fmt === 'rom';
+  $('exp-audio').hidden = fmt === 'rom' || fmt === 'vgm';
   $('exp-rate').closest('.field').hidden = fmt !== 'mp3';
   return fmt;
 }
 dlgExport.querySelector('.fmts').addEventListener('change', expFormat);
 $('btn-export').onclick = () => { $('exp-msg').textContent = ''; $('exp-progress').hidden = true; expFormat(); dlgExport.showModal(); };
+
+function exportVgm() {
+  const { vgm, seconds, loopSeconds } = makeVgm(app.song.data, { hz: app.hz, title: app.song.name, date: new Date().toISOString().slice(0, 10) });
+  download(new Blob([vgm], { type: 'application/octet-stream' }), `${fileBase()}.vgm`);
+  const t = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+  $('exp-msg').textContent = `Done: ${t(seconds)} (loop ${t(loopSeconds)}), ${(vgm.length / 1024).toFixed(0)} KB.`;
+}
 
 async function exportRom() {
   const { rom, patterns, size } = makeRom(await loadTemplate(), app.song);
@@ -253,8 +262,8 @@ $('exp-go').addEventListener('click', async (e) => {
   e.preventDefault();
   const fmt = expFormat();
   const prog = $('exp-progress'), btn = $('exp-go');
-  if (fmt === 'rom') {
-    try { await exportRom(); } catch (err) { $('exp-msg').textContent = `Export failed: ${err.message}`; }
+  if (fmt === 'rom' || fmt === 'vgm') {
+    try { if (fmt === 'rom') await exportRom(); else exportVgm(); } catch (err) { $('exp-msg').textContent = `Export failed: ${err.message}`; }
     return;
   }
   btn.disabled = true;

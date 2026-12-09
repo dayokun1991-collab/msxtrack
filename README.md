@@ -247,6 +247,11 @@ https://dayokun1991-collab.github.io/msxtrack/app/
 * **MP3 and WAV export**, rendered in the browser. You can play the song
   through once or several times, fade out into the loop, and include the
   mixer.
+* **VGM export:** the song as the sound chip's register writes (VGM 1.61,
+  AY-3-8910 at the MSX clock, 50 or 60 Hz) for VGM players and chiptune
+  archives, with a GD3 tag (title, system MSX). The song plays once as an
+  intro, then loops from its loop point. `test/web/vgm_test.mjs` reads the
+  files back like a player and checks every frame against the engine.
 * **MSX cartridge export (.ROM):** Export → *MSX cartridge* makes a 16KB
   or 32KB cartridge image that plays the song on any MSX (MSX1 and up) or
   in an emulator such as openMSX or WebMSX. It shows the song's name, the
@@ -361,6 +366,6 @@ test/run_tests.sh   # optional: automated tests in openMSX + C-BIOS
 | `tools/gen_song.py` | Preset instruments and demo song data |
 | `tools/gen_replayer.py` | Builds `replayer/mtkplay.asm` from the engine core (+ `tools/replayer_*.asm`) |
 | `replayer/` | Standalone game replayer and example cartridge (`example/demo.mtk` is the demo song) |
-| `web/` | MSXTRACK Studio: the FL Studio-style browser version (engine port, PSG emulation, playlist, channel rack, piano roll, mixer, MP3/WAV/.ROM export) |
+| `web/` | MSXTRACK Studio: the FL Studio-style browser version (engine port, PSG emulation, playlist, channel rack, piano roll, mixer, MP3/WAV/.ROM/VGM export) |
 | `site/` | The project website (deployed with `.github/workflows/pages.yml`) |
 | `test/` | openMSX tests for the tracker and the replayer (including an emulated disk BDOS); `test/web/` tests the web version |
