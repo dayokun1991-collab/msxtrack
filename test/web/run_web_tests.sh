@@ -16,6 +16,7 @@ if node -e "require('playwright')" 2>/dev/null; then
   sleep 1
   OUT=$(mktemp -d)
   node test/web/ui_smoke.cjs "http://localhost:$PORT/" "$OUT" || status=1
+  node test/web/ui_knobs.cjs "http://localhost:$PORT/" || status=1
   node test/web/ui_full.cjs "http://localhost:$PORT/" || status=1
   kill $SERVER 2>/dev/null || true
   rm -rf "$OUT"

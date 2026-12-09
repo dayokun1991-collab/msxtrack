@@ -228,9 +228,12 @@ https://dayokun1991-collab.github.io/msxtrack/app/
   * *Classic*: number fields, lists and a grid of step values.
   * *Knobs*: turning knobs for steps, loop, speed and the hardware envelope
     (drag up or down, Shift for fine, wheel or arrow keys, double-click to
-    reset), a lane of step sliders for volume, pitch, sweep or noise (drag
-    across them to draw), and LED buttons for tone, noise and envelope per
-    step. Both edit the same instrument.
+    reset), a lane of step sliders for volume, pitch (±96 semitones, with
+    octave lines), sweep or noise, and LED buttons for tone, noise and
+    envelope per step. Drag across the sliders to draw; Shift+drag changes
+    one step finely; the wheel and the keys (↑↓, PgUp/PgDn = an octave of
+    pitch, ←→ to the next step, Delete to reset) set exact values. Both
+    styles edit the same instrument.
 * **Also:** the tracker with the cartridge's keys and effects, undo/redo, and
   autosave in the browser.
 * **Same sound as on a real MSX.** `web/js/engine.js` is a line-by-line port
@@ -252,7 +255,9 @@ module in `js/views/`: `playlist`, `rack`, `pianoroll`, `tracker`,
 Run it locally with any static web server, e.g.
 `cd web && python3 -m http.server`, then open http://localhost:8000/.
 `test/web/run_web_tests.sh` runs the engine comparison and two browser tests
-(they need Node's `playwright` package). `ui_smoke.cjs` tests every window.
+(they need Node's `playwright` package). `ui_smoke.cjs` tests every window;
+`ui_knobs.cjs` tests every knob, slider and LED of the Knobs style (and
+that the pitch sliders change the sound).
 `ui_full.cjs` tests the windows in combination: edits seen across windows,
 editing while it plays, undo/redo across windows, the limits (64 patterns,
 128 positions, 1-64 steps), keyboard focus, reload, and every export option.

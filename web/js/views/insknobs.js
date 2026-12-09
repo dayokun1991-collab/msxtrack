@@ -67,10 +67,11 @@ function updateKnob(el) {
 
 // ---- the step lanes ----
 const LANES = [
-  { key: 0, label: 'Volume', min: 0, max: 15, def: 15, hint: 'Loudness of each step (0-15)' },
-  { key: 1, label: 'Pitch', min: -24, max: 24, def: 0, signed: true, hint: 'Semitones added to the note (arpeggio)' },
-  { key: 2, label: 'Sweep', min: -128, max: 127, def: 0, signed: true, hint: 'Pitch slide every frame (minus = up)' },
-  { key: 3, label: 'Noise', min: 0, max: 31, def: 0, hint: 'Noise pitch 0-31 (heard on steps with N on)' },
+  { key: 0, label: 'Volume', min: 0, max: 15, def: 15, big: 4, hint: 'Loudness of each step (0-15)' },
+  { key: 1, label: 'Pitch', min: -96, max: 96, def: 0, big: 12, signed: true, octaves: true,
+    hint: 'Semitones added to the note, ±96 (lines: octaves). Shift+drag: fine · ↑↓ ±1 · PgUp/PgDn ±1 octave' },
+  { key: 2, label: 'Sweep', min: -128, max: 127, def: 0, big: 16, signed: true, hint: 'Pitch slide every frame (minus = up). Shift+drag: fine' },
+  { key: 3, label: 'Noise', min: 0, max: 31, def: 0, big: 4, hint: 'Noise pitch 0-31 (heard on steps with N on)' },
 ];
 const FLAGS = [
   { bit: 1, label: 'Tone', title: 'Tone on' }, { bit: 2, label: 'Noise', title: 'Noise on' }, { bit: 4, label: 'Env', title: 'Hardware envelope on' },
@@ -91,7 +92,9 @@ function fill(L, v) {
 }
 function sliderHTML(L, k, len) {
   const v = stepVal(L, k);
-  return `<div class="ks${k >= len ? ' off' : ''}${L.signed ? ' signed' : ''}" data-step="${k}" title="${L.label} ${v}, step ${hex(k, 1)}">`
+  return `<div class="ks${k >= len ? ' off' : ''}${L.signed ? ' signed' : ''}${L.octaves ? ' oct' : ''}" data-step="${k}" tabindex="${k ? -1 : 0}"`
+    + ` role="slider" aria-label="${L.label}, step ${k}" aria-valuemin="${L.min}" aria-valuemax="${L.max}" aria-valuenow="${v}"`
+    + ` title="${L.label} ${v}, step ${hex(k, 1)}">`
     + `<i style="${fill(L, v)}"></i><span>${v}</span></div>`;
 }
 
@@ -184,10 +187,32 @@ box.addEventListener('wheel', (e) => {
   if (s) {
     e.preventDefault();
     const L = LANES[lane], k = +s.dataset.step;
-    change(() => setStep(L, k, clamp(stepVal(L, k) + (e.deltaY < 0 ? 1 : -1), L.min, L.max)));
+    stepBy(L, k, (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? L.big : 1));
   }
 }, { passive: false });
+// a step slider from the keyboard: ↑↓ ±1, PgUp/PgDn big steps, Home/End,
+// ←→ the next step, Delete resets
+function stepBy(L, k, d) {
+  const v = clamp(stepVal(L, k) + d, L.min, L.max);
+  change(() => setStep(L, k, v));
+  $('kn-lane').querySelector(`.ks[data-step="${k}"]`)?.focus();
+}
+function sliderKey(e, s) {
+  const L = LANES[lane], k = +s.dataset.step;
+  const d = { ArrowUp: 1, ArrowDown: -1, PageUp: L.big, PageDown: -L.big }[e.key];
+  if (d) stepBy(L, k, d);
+  else if (e.key === 'Home' || e.key === 'End') stepBy(L, k, (e.key === 'Home' ? L.min : L.max) - stepVal(L, k));
+  else if (e.key === 'Delete' || e.key === 'Backspace') stepBy(L, k, L.def - stepVal(L, k));
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    const n = clamp(k + (e.key === 'ArrowLeft' ? -1 : 1), 0, STEPS - 1);
+    $('kn-lane').querySelector(`.ks[data-step="${n}"]`)?.focus();
+  } else return;
+  e.preventDefault();
+  e.stopPropagation();
+}
 box.addEventListener('keydown', (e) => {
+  const s = e.target.closest('.ks');
+  if (s) { sliderKey(e, s); return; }
   const el = e.target.closest('.knob');
   if (!el) return;
   const k = KNOBS[el.dataset.k];
@@ -206,32 +231,49 @@ box.addEventListener('dblclick', (e) => {
   if (s) { const L = LANES[lane]; change(() => setStep(L, +s.dataset.step, L.def)); }
 });
 
-// step sliders: drag across them like drawing a line (one undo step)
+// step sliders: drag across them like drawing a line (one undo step);
+// Shift+drag changes the step under the pointer finely (4 px per value)
 function setStep(L, k, v) {
   if (L.key === 0) app.song.setStepByte(app.ins, k, 0, (app.song.stepByte(app.ins, k, 0) & 0xf0) | v);
   else app.song.setStepByte(app.ins, k, L.key, v);
 }
+function showSlider(s, L, v) {
+  s.querySelector('i').style.cssText = fill(L, v);
+  s.querySelector('span').textContent = v;
+  s.title = `${L.label} ${v}, step ${hex(s.dataset.step, 1)}`;
+  s.setAttribute('aria-valuenow', v);
+}
+let fine = null;   // { k, y, v }: where a fine drag started on a step
 function sliderAt(e) {
   const s = document.elementFromPoint(e.clientX, e.clientY)?.closest('#kn-lane .ks');
   if (!s) return;
   const L = LANES[lane], r = s.getBoundingClientRect(), k = +s.dataset.step;
-  const v = clamp(Math.round(L.min + ((r.bottom - e.clientY) / r.height) * (L.max - L.min)), L.min, L.max);
+  let v;
+  if (e.shiftKey) {
+    if (!fine || fine.k !== k) fine = { k, y: e.clientY, v: stepVal(L, k) };
+    v = clamp(fine.v + Math.round((fine.y - e.clientY) / 4), L.min, L.max);
+  } else {
+    fine = null;
+    const pad = 6;   // the ends snap to the limits: no need to hit the edge pixel
+    v = clamp(Math.round(L.min + ((r.bottom - pad - e.clientY) / (r.height - 2 * pad)) * (L.max - L.min)), L.min, L.max);
+  }
   if (v === stepVal(L, k)) return;
   setStep(L, k, v);
-  s.querySelector('i').style.cssText = fill(L, v);
-  s.querySelector('span').textContent = v;
-  s.title = `${L.label} ${v}, step ${hex(k, 1)}`;
+  showSlider(s, L, v);
   songChanged();
 }
 $('kn-lane').addEventListener('pointerdown', (e) => {
   if (!e.target.closest('.ks') || e.button !== 0 || e.detail > 1) return;
   e.preventDefault();
+  e.target.closest('.ks').focus();
   const before = app.song.data.slice(), ins0 = insBytes();
+  fine = null;
   sliderAt(e);
   const move = (ev) => sliderAt(ev);
   const up = () => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
+    fine = null;
     if (!same(ins0, insBytes())) { pushUndo(before); emit('onInsChanged'); }
   };
   window.addEventListener('pointermove', move);

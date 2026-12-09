@@ -202,6 +202,7 @@ body.dragging-ins, body.dragging-ins * { cursor: grabbing !important; }
 .ks-scale { display: flex; flex-direction: column; justify-content: space-between; height: 110px; color: var(--muted); font-size: 9.5px; text-align: right; padding-right: 3px; }
 .ks-scale b { font-weight: 400; }
 .ks { height: 110px; position: relative; background: #1b1f23; border: 1px solid var(--edge); border-radius: 3px; cursor: ns-resize; touch-action: none; }
+.ks.oct { background: #1b1f23 repeating-linear-gradient(to top, transparent 0 calc(100% / 16 - 1px), #2c3238 calc(100% / 16 - 1px) calc(100% / 16)); }
 .ks.signed::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dashed #4a535c; }
 .ks i { position: absolute; left: 2px; right: 2px; border-radius: 2px; background: linear-gradient(var(--ins, var(--accent)), color-mix(in srgb, var(--ins, var(--accent)) 55%, #000)); }
 .ks span { position: absolute; bottom: 1px; left: 0; right: 0; text-align: center; font-size: 9px; color: var(--ink); text-shadow: 0 0 2px #000; pointer-events: none; }
