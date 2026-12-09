@@ -247,6 +247,18 @@ https://dayokun1991-collab.github.io/msxtrack/app/
 * **MP3 and WAV export**, rendered in the browser. You can play the song
   through once or several times, fade out into the loop, and include the
   mixer.
+* **MIDI:**
+  * *MIDI keyboard:* click **MIDI** in the toolbar (Chrome or Edge). Keys play
+    the selected instrument; with REC on they type notes at the tracker's
+    cursor, and while the song plays they record onto the row that is
+    playing (with a note-off where you let go). Middle C is C-4.
+  * *Import:* **Open…** a `.mid` file. Choose a voice and a sound for each
+    track; tracks on one voice are merged (highest note wins) and General
+    MIDI drums become kick, snare and hi-hat. The tempo sets the speed and
+    the patterns are cut into 64-row pieces (repeats are shared).
+  * *Export:* Export → *MIDI* writes one track per voice and instrument
+    (like the rack's lines), with the tempo and the song's speed changes.
+    Files MSXTRACK wrote import back to the same voices and sounds.
 * **VGM export:** the song as the sound chip's register writes (VGM 1.61,
   AY-3-8910 at the MSX clock, 50 or 60 Hz) for VGM players and chiptune
   archives, with a GD3 tag (title, system MSX). The song plays once as an

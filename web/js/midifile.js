@@ -1,0 +1,235 @@
+// Standard MIDI files (.mid): read them into a song, and write a song as one.
+// MSX note n = MIDI note n + 23 below: note 37 (C-4) is middle C, MIDI 60.
+import { Song, NOTE_OFF, MAXPAT, ORDMAX, clamp } from './mtk.js';
+
+export const MIDI_OFFSET = 23;
+export const toMidiNote = (n) => n + MIDI_OFFSET;
+export const fromMidiNote = (m) => m - MIDI_OFFSET;
+
+// ---------------------------------------------------------------------------
+// reading
+// ---------------------------------------------------------------------------
+// returns { ppq, tempo (µs per beat), notes: [{ tick, end, note, vel, ch, track }],
+//           groups: [{ key, track, ch, name, count, lo, hi, drums }] }
+export function parseMidi(buf) {
+  const b = new Uint8Array(buf);
+  const str = (o, n) => String.fromCharCode(...b.subarray(o, o + n));
+  const u32 = (o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+  const u16 = (o) => (b[o] << 8) | b[o + 1];
+  if (b.length < 14 || str(0, 4) !== 'MThd') throw new Error('Not a MIDI file (.mid)');
+  const ntrk = u16(10), div = u16(12);
+  if (div & 0x8000) throw new Error('This MIDI file uses SMPTE time, which is not supported');
+  let o = 8 + u32(4), tempo = 0;
+  const notes = [], names = [];
+  for (let t = 0; t < ntrk && o + 8 <= b.length; t++) {
+    if (str(o, 4) !== 'MTrk') throw new Error('The MIDI file is damaged');
+    const end = Math.min(b.length, o + 8 + u32(o + 4));
+    let p = o + 8, tick = 0, run = 0;
+    const open = new Map();
+    const vlq = () => { let v = 0, c; do { c = b[p++]; v = (v << 7) | (c & 127); } while (c & 128 && p < end); return v; };
+    while (p < end) {
+      tick += vlq();
+      let st = b[p];
+      if (st & 0x80) p++; else st = run;
+      if (st === 0xff) {
+        const type = b[p++], len = vlq();
+        if (type === 0x51 && len === 3 && !tempo) tempo = (b[p] << 16) | (b[p + 1] << 8) | b[p + 2];
+        if (type === 0x03 && !names[t]) names[t] = str(p, len).trim();
+        p += len;
+        continue;
+      }
+      if (st === 0xf0 || st === 0xf7) { p += vlq(); continue; }
+      run = st;
+      const kind = st & 0xf0, ch = st & 15;
+      const d1 = b[p++], d2 = kind === 0xc0 || kind === 0xd0 ? 0 : b[p++];
+      const key = `${ch}:${d1}`;
+      if (kind === 0x90 && d2 > 0) {
+        if (open.has(key)) { const n = open.get(key); n.end = tick; notes.push(n); }
+        open.set(key, { tick, end: tick, note: d1, vel: d2, ch, track: t });
+      } else if (kind === 0x80 || (kind === 0x90 && d2 === 0)) {
+        const n = open.get(key);
+        if (n) { n.end = tick; notes.push(n); open.delete(key); }
+      }
+    }
+    for (const n of open.values()) { n.end = tick; notes.push(n); }
+    o = end;
+  }
+  notes.sort((a, c) => a.tick - c.tick || c.note - a.note);
+  const g = new Map();
+  for (const n of notes) {
+    const k = `${n.track}:${n.ch}`;
+    const e = g.get(k) || { key: k, track: n.track, ch: n.ch, name: names[n.track] || '', count: 0, lo: 127, hi: 0, drums: n.ch === 9 };
+    e.count++; e.lo = Math.min(e.lo, n.note); e.hi = Math.max(e.hi, n.note);
+    g.set(k, e);
+  }
+  return { ppq: div, tempo: tempo || 500000, notes, groups: [...g.values()] };
+}
+
+// which voice each group goes to at first: the busiest tunes, then drums
+export function defaultVoices(groups) {
+  const out = {}, free = [0, 1, 2];
+  // tracks MSXTRACK wrote are named after their voice: "A PLUCK"
+  if (groups.length && groups.every((g) => /^[ABC] /.test(g.name))) {
+    for (const g of groups) out[g.key] = 'ABC'.indexOf(g.name[0]);
+    return out;
+  }
+  const mel = groups.filter((x) => !x.drums).sort((a, c) => c.count - a.count);
+  const drums = groups.filter((x) => x.drums).sort((a, c) => c.count - a.count);
+  if (drums.length && mel.length >= 3) mel.length = 2;     // keep a voice for the drums
+  for (const x of mel) { if (free.length) out[x.key] = free.shift(); }
+  for (const x of drums) { if (free.length) out[x.key] = free.shift(); }
+  return out;
+}
+
+// General MIDI drum notes -> kick / snare / hi-hat
+function drumKind(m) {
+  if (m === 35 || m === 36) return 0;
+  if ([37, 38, 39, 40, 41, 43, 45, 47, 48, 50].includes(m)) return 1;
+  return 2;
+}
+
+// Build a song from parsed MIDI.
+//   voices: { groupKey: 0|1|2 } (missing = left out)
+//   sounds: { groupKey: instrument } for tunes; drums: [kick, snare, hat] as { ins, note }
+//   base: a Song whose instruments are kept; rowsPerBeat: 4 = 16th notes
+// returns { song, rows, cut } (cut = rows that did not fit)
+export function midiToSong(midi, { voices, sounds, drums, base, hz = 60, rowsPerBeat = 4, transpose = 0, name = 'MIDI' }) {
+  const song = new Song(base.data.subarray(0, 1696));
+  song.name = name.slice(0, 16);
+  song.patlen = 64;
+  song.loop = 0;
+  const bpm = 60e6 / midi.tempo;
+  song.speed = clamp(Math.round((hz * 60) / (bpm * rowsPerBeat)), 1, 31);
+  const tpr = midi.ppq / rowsPerBeat;
+  const lanes = [[], [], []];
+  for (const n of midi.notes) {
+    const v = voices[`${n.track}:${n.ch}`];
+    if (v == null) continue;
+    const row = Math.round(n.tick / tpr);
+    const end = Math.max(row + 1, Math.round(n.end / tpr));
+    if (n.ch === 9) {
+      const k = drumKind(n.note);
+      lanes[v].push({ row, end: -1, note: drums[k].note, ins: drums[k].ins, pri: 3 - k, drum: true });
+    } else {
+      const note = clamp(fromMidiNote(n.note) + transpose, 1, 96);
+      lanes[v].push({ row, end, note, ins: sounds[`${n.track}:${n.ch}`] || 1, pri: n.note, drum: false });
+    }
+  }
+  let rows = 0;
+  for (const l of lanes) for (const e of l) rows = Math.max(rows, e.drum ? e.row + 1 : e.end);
+  const maxRows = 64 * ORDMAX;
+  const cut = Math.max(0, rows - maxRows);
+  rows = Math.min(rows, maxRows);
+  const npat = Math.max(1, Math.ceil(rows / 64));
+  // one long track per voice, then cut into 64-row patterns
+  const cells = [0, 1, 2].map(() => new Array(npat * 64).fill(null));
+  lanes.forEach((l, v) => {
+    const byRow = new Map();
+    for (const e of l) {                        // one note per row: the highest / kick first
+      if (e.row >= rows) continue;
+      const o = byRow.get(e.row);
+      if (!o || e.pri > o.pri) byRow.set(e.row, e);
+    }
+    const list = [...byRow.values()].sort((a, c) => a.row - c.row);
+    list.forEach((e, i) => {
+      cells[v][e.row] = { note: e.note, ins: e.ins, vol: null, fx: null, param: 0 };
+      const next = i + 1 < list.length ? list[i + 1].row : rows;
+      if (!e.drum && e.end < next && e.end < rows) cells[v][e.end] = { note: NOTE_OFF, ins: 0, vol: null, fx: null, param: 0 };
+    });
+  });
+  // patterns, the same ones shared
+  const seen = new Map();
+  let pats = 0, positions = 0;
+  for (let i = 0; i < npat; i++) {
+    const key = [0, 1, 2].map((v) => cells[v].slice(i * 64, i * 64 + 64).map((c) => (c ? `${c.note}.${c.ins}` : '')).join(',')).join('|');
+    let p = seen.get(key);
+    if (p == null) {
+      if (pats >= MAXPAT) break;
+      p = pats++;
+      seen.set(key, p);
+      for (let r = 0; r < 64; r++) for (let v = 0; v < 3; v++) {
+        const c = cells[v][i * 64 + r];
+        song.setCell(p, r, v, c || { note: 0, ins: 0, vol: null, fx: null, param: 0 });
+      }
+    }
+    song.setOrder(positions++, p);
+  }
+  song.length = positions;
+  return { song, rows, cut: cut + Math.max(0, npat - positions) * 64 };
+}
+
+// ---------------------------------------------------------------------------
+// writing
+// ---------------------------------------------------------------------------
+const PPQ = 96;
+
+// The song as played once through its playlist, as a type 1 MIDI file with
+// one track per voice and instrument (like the channel rack's lines).
+export function songToMidi(song, { hz = 60, rowsPerBeat = 4 } = {}) {
+  const tpr = PPQ / rowsPerBeat;
+  const events = new Map();       // `${voice}:${ins}` -> [{ tick, on, note, vel }]
+  const tempos = [];
+  let tick = 0, speed = song.speed;
+  tempos.push({ tick: 0, speed });
+  const playing = [null, null, null];   // per voice: { key, note }
+  const insNow = [0, 0, 0];
+  const add = (key, ev) => { if (!events.has(key)) events.set(key, []); events.get(key).push(ev); };
+  const stopVoice = (v) => {
+    const p = playing[v];
+    if (p) { add(p.key, { tick, on: false, note: p.note, vel: 0 }); playing[v] = null; }
+  };
+  for (let pos = 0; pos < song.length; pos++) {
+    const pat = song.order(pos);
+    let last = song.patlen;
+    for (let r = 0; r < last; r++) {
+      for (let v = 0; v < 3; v++) {
+        const c = song.getCell(pat, r, v);
+        if (c.ins) insNow[v] = c.ins;
+        if (c.fx === 0xf && c.param) { speed = c.param; tempos.push({ tick, speed }); }
+        if (c.fx === 0xd) last = Math.min(last, r + 1);
+        if (c.note === NOTE_OFF) stopVoice(v);
+        else if (c.note) {
+          stopVoice(v);
+          const key = `${v}:${insNow[v]}`, note = clamp(toMidiNote(c.note), 0, 127);
+          const vel = c.vol != null ? Math.max(1, Math.round((c.vol / 15) * 127)) : 100;
+          add(key, { tick, on: true, note, vel });
+          playing[v] = { key, note };
+        }
+      }
+      tick += tpr;
+    }
+  }
+  for (let v = 0; v < 3; v++) stopVoice(v);
+
+  const vlq = (n) => { const out = [n & 127]; while ((n >>= 7)) out.unshift((n & 127) | 128); return out; };
+  const text = (s) => Array.from(s, (ch) => ch.charCodeAt(0) & 127);
+  const track = (list) => {            // list: [{ tick, bytes }] sorted
+    const out = [];
+    let t = 0;
+    for (const e of list) { out.push(...vlq(e.tick - t), ...e.bytes); t = e.tick; }
+    out.push(0, 0xff, 0x2f, 0);
+    return [0x4d, 0x54, 0x72, 0x6b, (out.length >>> 24) & 255, (out.length >> 16) & 255, (out.length >> 8) & 255, out.length & 255, ...out];
+  };
+  const tracks = [];
+  // the tempo track: rows per second = hz / speed
+  const t0 = tempos.map(({ tick: tk, speed: sp }) => {
+    const us = Math.round((sp * rowsPerBeat * 1e6) / (hz === 50 ? 50.159 : 59.923));
+    return { tick: tk, bytes: [0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255] };
+  });
+  t0.unshift({ tick: 0, bytes: [0xff, 0x03, ...vlq(song.name.length), ...text(song.name)] });
+  tracks.push(track(t0));
+  const keys = [...events.keys()].sort();
+  let ch = 0;
+  for (const key of keys) {
+    const [v, i] = key.split(':').map(Number);
+    const nm = `${'ABC'[v]} ${song.insName(i) || `INS ${i}`}`;
+    const list = [{ tick: 0, bytes: [0xff, 0x03, ...vlq(nm.length), ...text(nm)] }];
+    for (const e of events.get(key)) list.push({ tick: e.tick, bytes: [(e.on ? 0x90 : 0x80) | ch, e.note, e.on ? e.vel : 64] });
+    list.sort((a, c) => a.tick - c.tick || (a.bytes[0] & 0xf0) - (c.bytes[0] & 0xf0));   // offs before ons
+    tracks.push(track(list));
+    ch = (ch + 1) % 16;
+    if (ch === 9) ch++;
+  }
+  const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, tracks.length, PPQ >> 8, PPQ & 255];
+  return new Uint8Array([...head, ...tracks.flat()]);
+}

@@ -1,0 +1,98 @@
+// Checks .mid import and export (web/js/midifile.js):
+//  - songs exported as MIDI read back to the same notes at the same times
+//  - a hand-made MIDI file (running status, note-on velocity 0, chords,
+//    General MIDI drums, tempo) imports as expected
+// usage: node test/web/midi_test.mjs
+import { readFileSync } from 'node:fs';
+import { Song, NOTE_OFF } from '../../web/js/mtk.js';
+import { parseMidi, songToMidi, midiToSong, defaultVoices, toMidiNote } from '../../web/js/midifile.js';
+
+let fails = 0;
+const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra !== '' ? ` (${extra})` : ''}`); if (!ok) fails++; };
+
+// the notes a song plays, per voice: [{ row, note }] (rows from the start)
+function stream(song, withIns = false) {
+  const out = [[], [], []], ins = [0, 0, 0];
+  let row = 0;
+  for (let pos = 0; pos < song.length; pos++) {
+    const p = song.order(pos);
+    let last = song.patlen;
+    for (let r = 0; r < last; r++, row++) for (let v = 0; v < 3; v++) {
+      const c = song.getCell(p, r, v);
+      if (c.fx === 0xd) last = Math.min(last, r + 1);
+      if (c.ins) ins[v] = c.ins;
+      if (c.note && c.note !== NOTE_OFF) out[v].push(`${row}:${c.note}${withIns ? `:${ins[v]}` : ''}`);
+    }
+  }
+  return out;
+}
+
+for (const path of ['web/songs/demo.mtk', 'songs/neon_run.mtk', 'songs/pixel_sunrise.mtk']) {
+  const song = Song.fromMTK(readFileSync(path));
+  const mid = songToMidi(song);
+  const m = parseMidi(mid);
+  const name = path.split('/').pop();
+  check(`${name}: MIDI header, 96 ticks per beat`, String.fromCharCode(...mid.subarray(0, 4)) === 'MThd' && m.ppq === 96);
+  const fps = 59.923, bpm = 60e6 / m.tempo;
+  check(`${name}: tempo from the speed`, Math.abs(bpm - (fps * 60) / (song.speed * 4)) < 0.5, bpm.toFixed(1));
+  // each track is "A PLUCK" etc.: send it back to its voice
+  const voices = defaultVoices(m.groups), sounds = {};
+  for (const g of m.groups) sounds[g.key] = [...Array(16).keys()].find((i) => i && song.insName(i) === g.name.slice(2));
+  check(`${name}: MSXTRACK's tracks go back to their voices`, m.groups.every((g) => voices[g.key] === 'ABC'.indexOf(g.name[0])));
+  check(`${name}: one named track per voice and instrument`, m.groups.every((g) => /^[ABC] /.test(g.name)), m.groups.map((g) => g.name).join(', '));
+  const { song: back, cut } = midiToSong(m, { voices, sounds, drums: [{ ins: 6, note: 25 }, { ins: 7, note: 37 }, { ins: 8, note: 61 }], base: song });
+  const a = stream(song, true), b = stream(back, true);
+  for (let v = 0; v < 3; v++) {
+    check(`${name}: voice ${'ABC'[v]} has the same notes and sounds at the same rows`, a[v].join() === b[v].join(), `${a[v].length} notes`);
+  }
+  check(`${name}: nothing cut`, cut === 0);
+  check(`${name}: the speed comes back`, back.speed === song.speed, `${back.speed}`);
+}
+
+// ---- a hand-made file ----
+const bytes = [];
+const vlq = (n) => { const o = [n & 127]; while ((n >>= 7)) o.unshift((n & 127) | 128); return o; };
+const trk = (evs) => { const d = evs.flat(); return [0x4d, 0x54, 0x72, 0x6b, 0, 0, (d.length >> 8) & 255, d.length & 255, ...d]; };
+const PPQ = 480, Q = PPQ / 4;   // a 16th note = one row
+bytes.push(0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 3, PPQ >> 8, PPQ & 255);
+// tempo 150 BPM
+bytes.push(...trk([[0, 0xff, 0x51, 3, 0x06, 0x1a, 0x80], [0, 0xff, 0x2f, 0]]));
+// melody on channel 1 with running status and note-on velocity 0 as note-off:
+// C4 for 2 rows, a chord E4+G4 (G4 wins) for 4 rows, then a rest, C5 to the end
+bytes.push(...trk([
+  [0, 0xff, 0x03, 4, ...Array.from('LEAD', (c) => c.charCodeAt(0))],
+  [0, 0x91, 60, 100], [...vlq(2 * Q), 60, 0],
+  [0, 64, 90], [0, 67, 90], [...vlq(4 * Q), 64, 0], [0, 67, 0],
+  [...vlq(2 * Q), 72, 80], [...vlq(Q), 0x81, 72, 0],
+  [0, 0xff, 0x2f, 0],
+]));
+// drums on channel 10: kick, hat, snare, hat on rows 0, 2, 4, 6
+bytes.push(...trk([
+  [0, 0x99, 36, 100], [...vlq(Q), 36, 0], [...vlq(Q), 42, 100], [...vlq(Q), 42, 0],
+  [...vlq(Q), 38, 100], [...vlq(Q), 38, 0], [...vlq(Q), 42, 100], [...vlq(Q), 42, 0],
+  [0, 0xff, 0x2f, 0],
+]));
+const m = parseMidi(new Uint8Array(bytes));
+check('hand-made: two note groups found (lead, drums)', m.groups.length === 2 && m.groups.some((g) => g.name === 'LEAD') && m.groups.some((g) => g.drums));
+check('hand-made: tempo 150 BPM', Math.round(60e6 / m.tempo) === 150);
+const dv = defaultVoices(m.groups);
+check('hand-made: the lead gets voice A, the drums voice B', dv[m.groups.find((g) => !g.drums).key] === 0 && dv[m.groups.find((g) => g.drums).key] === 1);
+const base = Song.fromMTK(readFileSync('web/songs/demo.mtk'));
+const lead = m.groups.find((g) => !g.drums).key;
+const { song } = midiToSong(m, { voices: dv, sounds: { [lead]: 2 }, drums: [{ ins: 6, note: 25 }, { ins: 7, note: 37 }, { ins: 8, note: 61 }], base, name: 'HAND MADE' });
+const c = (r, v) => song.getCell(0, r, v);
+check('hand-made: C4 (note 37) with the lead instrument on row 0', c(0, 0).note === 37 && c(0, 0).ins === 2, JSON.stringify(c(0, 0)));
+check('hand-made: a chord keeps its highest note (G4 = 44)', c(2, 0).note === 44, c(2, 0).note);
+check('hand-made: a rest ends the chord with a note-off on row 6', c(6, 0).note === NOTE_OFF);
+check('hand-made: C5 on row 8', c(8, 0).note === 49);
+check('hand-made: drums on voice B: kick, hat, snare, hat', [0, 2, 4, 6].map((r) => c(r, 1).ins).join() === '6,8,7,8');
+check('hand-made: drums get no note-offs', [1, 3, 5, 7].every((r) => !c(r, 1).note));
+check('hand-made: speed for 150 BPM at 60 Hz (6)', song.speed === 6, song.speed);
+check('hand-made: the name', song.name === 'HAND MADE');
+check('MSX note 37 is MIDI 60 (middle C)', toMidiNote(37) === 60);
+let threw = false;
+try { parseMidi(new Uint8Array([1, 2, 3])); } catch { threw = true; }
+check('not a MIDI file: a clear error', threw);
+
+console.log(`RESULT fails=${fails}`);
+process.exit(fails ? 1 : 0);

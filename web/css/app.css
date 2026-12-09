@@ -248,6 +248,10 @@ body.dragging-ins, body.dragging-ins * { cursor: grabbing !important; }
 .status.show { opacity: 1; }
 
 dialog { background: var(--win); color: var(--ink); border: 1px solid var(--edge); border-radius: 8px; max-width: min(780px, calc(100% - 32px)); }
+.mi-groups { border-collapse: collapse; width: 100%; font-size: 12.5px; margin: 6px 0 10px; }
+.mi-groups th { text-align: left; color: var(--muted); font-weight: 400; padding: 3px 6px; }
+.mi-groups td { padding: 3px 6px; border-top: 1px solid var(--line); }
+.mi-groups small { color: var(--muted); }
 dialog::backdrop { background: rgba(0, 0, 0, .6); }
 dialog h2 { font-size: 17px; margin-top: 0; }
 fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 10px; display: flex; gap: 16px; }

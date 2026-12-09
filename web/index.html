@@ -13,8 +13,8 @@
 
   <nav class="group file" aria-label="File">
     <button id="btn-new" title="New song">New</button>
-    <button id="btn-open" title="Open a .MTK song">Open…</button>
-    <input id="file-open" type="file" accept=".mtk,.MTK" hidden>
+    <button id="btn-open" title="Open a .MTK song, or import a MIDI file (.mid)">Open…</button>
+    <input id="file-open" type="file" accept=".mtk,.MTK,.mid,.midi,.MID" hidden>
     <button id="btn-save" title="Save as .MTK (Ctrl+S) – loads on a real MSX too">Save</button>
     <button id="btn-export" class="accent" title="Export MP3 or WAV">Export</button>
   </nav>
@@ -52,6 +52,7 @@
     <label title="Video frequency: 60Hz (Japan/US MSX) or 50Hz (European MSX)"><span class="sr">MSX speed</span>
       <select id="hz"><option value="60">60 Hz</option><option value="50">50 Hz</option></select></label>
     <label class="vol" title="Master volume"><span class="sr">Master volume</span><input id="volume" type="range" min="0" max="100" value="80"></label>
+    <button id="btn-midi" class="vbtn" aria-pressed="false" title="Play and record with a MIDI keyboard">MIDI</button>
     <button id="btn-help" title="Keys and effects" aria-label="Help">?</button>
   </nav>
 </header>
@@ -227,6 +228,7 @@
       <label><input type="radio" name="fmt" value="wav"> WAV</label>
       <label title="A cartridge image that plays the song on a real MSX or in an emulator"><input type="radio" name="fmt" value="rom"> MSX cartridge (.ROM)</label>
       <label title="Sound-chip register log for VGM players"><input type="radio" name="fmt" value="vgm"> VGM</label>
+      <label title="The notes as a MIDI file for other music programs"><input type="radio" name="fmt" value="mid"> MIDI (.mid)</label>
     </fieldset>
     <p class="note" id="exp-about"></p>
     <div id="exp-audio">
@@ -240,6 +242,25 @@
     <div class="btnrow">
       <button value="cancel">Close</button>
       <button id="exp-go" class="accent" value="default">Export</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-midi">
+  <form method="dialog">
+    <h2>Import MIDI</h2>
+    <p class="note">An MSX has three voices that play one note at a time. Choose where each track goes: tracks on the
+      same voice are merged (the highest note wins), and General MIDI drums become kick, snare and hi-hat.
+      Tempo: <b id="mi-bpm"></b>.</p>
+    <table class="mi-groups" id="mi-groups"></table>
+    <div class="fields">
+      <label class="field">One row is <select id="mi-rows"><option value="2">an 8th note</option><option value="4" selected>a 16th note</option><option value="8">a 32nd note</option></select></label>
+      <label class="field">Transpose <input id="mi-tr" type="number" min="-48" max="48" value="0" title="Semitones"></label>
+    </div>
+    <p id="mi-msg" class="note"></p>
+    <div class="btnrow">
+      <button value="cancel">Cancel</button>
+      <button id="mi-go" class="accent" value="default">Import as a new song</button>
     </div>
   </form>
 </dialog>
