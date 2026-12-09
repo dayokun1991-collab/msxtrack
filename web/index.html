@@ -220,17 +220,20 @@
 
 <dialog id="dlg-export">
   <form method="dialog">
-    <h2>Export audio</h2>
-    <p class="note">The song is played by the same engine and sound chip emulation as on a real MSX.</p>
-    <fieldset>
+    <h2>Export</h2>
+    <fieldset class="fmts">
       <legend>Format</legend>
       <label><input type="radio" name="fmt" value="mp3" checked> MP3</label>
       <label><input type="radio" name="fmt" value="wav"> WAV</label>
+      <label title="A cartridge image that plays the song on a real MSX or in an emulator"><input type="radio" name="fmt" value="rom"> MSX cartridge (.ROM)</label>
     </fieldset>
+    <p class="note" id="exp-about"></p>
+    <div id="exp-audio">
     <label class="field">Play through <select id="exp-loops"><option value="1">once</option><option value="2">twice</option><option value="3">3 times</option></select></label>
     <label class="check"><input type="checkbox" id="exp-fade" checked> Fade out into the loop</label>
     <label class="check"><input type="checkbox" id="exp-mixer" checked> Use the mixer (volume and panning, stereo)</label>
     <label class="field">MP3 quality <select id="exp-rate"><option value="128">128 kbps</option><option value="192" selected>192 kbps</option><option value="320">320 kbps</option></select></label>
+    </div>
     <progress id="exp-progress" max="1" value="0" hidden></progress>
     <p id="exp-msg" class="note"></p>
     <div class="btnrow">

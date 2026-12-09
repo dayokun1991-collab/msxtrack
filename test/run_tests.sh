@@ -25,6 +25,22 @@ for machine in C-BIOS_MSX1 C-BIOS_MSX2; do
   echo "$out"
   echo "$out" | grep -q "RESULT fails=0" || status=1
 done
+# song cartridges made like the web version's .ROM export: they must play
+# exactly like the web engine (also a song that runs past 8000h)
+ROMDIR=$(mktemp -d)
+RSYMS="$ROMDIR/syms"
+awk '{v=$3; sub(/H$/,"",v); printf "set ::sym(%s) 0x%s\n",$1,v}' build/songrom.sym > "$RSYMS"
+node test/make_test_roms.mjs "$ROMDIR" || status=1
+for t in small:DEMO:C-BIOS_MSX1 big:BIG:C-BIOS_MSX1 big:BIG:C-BIOS_MSX2 small:DEMO:C-BIOS_MSX1_JP; do
+  rom=${t%%:*}; rest=${t#*:}; name=${rest%%:*}; machine=${rest#*:}
+  echo "== song cartridge ($rom) on $machine"
+  out=$(MSXT_SYMS="$RSYMS" NAME="$name" OUT="$ROMDIR/$rom.log" FRAMES=3000 timeout 300 xvfb-run -a openmsx -machine "$machine" \
+        -carta "$ROMDIR/$rom.rom" -script test/rom.tcl 2>&1 | grep -aE "^(PASS|FAIL|RESULT)") || true
+  echo "$out"
+  echo "$out" | grep -q "RESULT fails=0" || status=1
+  node test/web/engine_equiv.mjs "$ROMDIR/$rom.mtk" "$ROMDIR/$rom.log" || status=1
+done
+rm -rf "$ROMDIR"
 rm -f "$SYMS" "$EXSYMS" "$EXSYMS.sym"
 [ $status -eq 0 ] && echo "ALL TESTS PASSED" || echo "SOME TESTS FAILED"
 exit $status

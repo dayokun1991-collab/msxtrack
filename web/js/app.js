@@ -2,6 +2,7 @@
 import { Song, MAXPAT, clamp } from './mtk.js';
 import { FX } from './hints.js';
 import { renderSong, toWav, toMp3 } from './export.js';
+import { makeRom, loadTemplate } from './rom.js';
 import {
   app, $, hex, audio, registerView, renderAll, emit, edit, undoRedo, togglePlay, stop, play, jam, jamOff,
   loadSong, fetchSong, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor,
@@ -228,11 +229,34 @@ function saveMTK() {
 $('btn-save').onclick = saveMTK;
 
 const dlgExport = $('dlg-export');
-$('btn-export').onclick = () => { $('exp-msg').textContent = ''; $('exp-progress').hidden = true; dlgExport.showModal(); };
+const EXP_ABOUT = {
+  mp3: 'Played by the same engine and sound chip emulation as on a real MSX.',
+  wav: 'Played by the same engine and sound chip emulation as on a real MSX. Uncompressed.',
+  rom: 'A cartridge image (up to 32KB) that plays the song on any MSX, or in an emulator such as openMSX or WebMSX. SPACE stops and starts it.',
+};
+function expFormat() {
+  const fmt = dlgExport.querySelector('input[name=fmt]:checked').value;
+  $('exp-about').textContent = EXP_ABOUT[fmt];
+  $('exp-audio').hidden = fmt === 'rom';
+  $('exp-rate').closest('.field').hidden = fmt !== 'mp3';
+  return fmt;
+}
+dlgExport.querySelector('.fmts').addEventListener('change', expFormat);
+$('btn-export').onclick = () => { $('exp-msg').textContent = ''; $('exp-progress').hidden = true; expFormat(); dlgExport.showModal(); };
+
+async function exportRom() {
+  const { rom, patterns, size } = makeRom(await loadTemplate(), app.song);
+  download(new Blob([rom], { type: 'application/octet-stream' }), `${fileBase()}.rom`);
+  $('exp-msg').textContent = `Done: a ${size / 1024}KB cartridge with ${patterns} pattern${patterns > 1 ? 's' : ''}.`;
+}
 $('exp-go').addEventListener('click', async (e) => {
   e.preventDefault();
-  const fmt = dlgExport.querySelector('input[name=fmt]:checked').value;
+  const fmt = expFormat();
   const prog = $('exp-progress'), btn = $('exp-go');
+  if (fmt === 'rom') {
+    try { await exportRom(); } catch (err) { $('exp-msg').textContent = `Export failed: ${err.message}`; }
+    return;
+  }
   btn.disabled = true;
   prog.hidden = false;
   prog.value = 0;

@@ -130,6 +130,22 @@ export class Song {
     return n;
   }
 
+  // a copy holding only the patterns the playlist plays, numbered 0, 1, 2…
+  // in order of first use (same sound, smallest file)
+  compacted() {
+    const out = new Song(this.data.subarray(0, SONGBLK)), map = new Map();
+    for (let i = 0; i < this.length; i++) {
+      const p = this.order(i);
+      if (!map.has(p)) { map.set(p, map.size); out.copyFrom(this, p, map.get(p)); }
+      out.data[S_ORDERS + i] = map.get(p);
+    }
+    return out;
+  }
+
+  copyFrom(other, from, to) {
+    this.data.set(other.data.subarray(PATBASE + from * PATSIZE, PATBASE + (from + 1) * PATSIZE), PATBASE + to * PATSIZE);
+  }
+
   // ---- instruments ----
   insOffset(i) { return S_INSTR + i * INSSZ; }
   insName(i) { return readText(this.data, this.insOffset(i) + I_NAME, 8); }

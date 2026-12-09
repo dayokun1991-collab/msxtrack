@@ -1,0 +1,42 @@
+# Test of a song cartridge made by the .ROM export - run through run_tests.sh.
+# Logs the PSG registers once per frame (like test/web/record_ref.tcl) to
+# $OUT for comparison with the web engine, and checks the screen and keys.
+source [file join [file dirname [info script]] lib.tcl]
+set ::log [open $::env(OUT) w]
+set ::n 0
+proc logit {} {
+  if {$::n < $::env(FRAMES)} {
+    set s ""
+    for {set i 0} {$i < 14} {incr i} { append s [debug read "PSG regs" $i] " " }
+    puts $::log $s
+  }
+  incr ::n
+}
+proc vol {} { expr {[psgreg 8] + [psgreg 9] + [psgreg 10]} }
+# log from the first frame the hook runs
+debug set_bp $::sym(hook) {} logit
+set ::t 0
+at 6 {
+  check "title on screen" {[string match "*MSXTRACK song cartridge*" [row 0]]}
+  check "song name on screen: $::env(NAME)" {[string match "*$::env(NAME)*" [row 2]]}
+  check "music playing" {[peek $::sym(mtk_PL_PLAYING)] == 1}
+  check "music audible" {[vol] > 0}
+  check "position shown" {[string match "*Position*Row*" [row 5]]}
+  check "level bars shown" {[string match "*A *" [row 7]] && [string match "*C *" [row 9]]}
+}
+proc wait_log {} {
+  if {$::n >= $::env(FRAMES)} {
+    close $::log
+    type " "
+    after time 0.4 {
+      check "SPACE stops the music" {[peek $::sym(mtk_PL_PLAYING)] == 0 && [vol] == 0}
+      type " "
+      after time 0.4 {
+        check "SPACE plays it again" {[peek $::sym(mtk_PL_PLAYING)] == 1}
+        puts stderr "RESULT fails=$::fails"
+        exit
+      }
+    }
+  } else { after time 1 wait_log }
+}
+after time 7 wait_log

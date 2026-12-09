@@ -247,6 +247,15 @@ https://dayokun1991-collab.github.io/msxtrack/app/
 * **MP3 and WAV export**, rendered in the browser. You can play the song
   through once or several times, fade out into the loop, and include the
   mixer.
+* **MSX cartridge export (.ROM):** Export → *MSX cartridge* makes a 16KB
+  or 32KB cartridge image that plays the song on any MSX (MSX1 and up) or
+  in an emulator such as openMSX or WebMSX. It shows the song's name, the
+  position and a level bar per voice; SPACE stops and starts it. Only the
+  patterns the playlist plays are stored, so a song can use up to 36
+  different patterns. The player is `replayer/songrom/songrom.asm` (built
+  into `web/rom/songrom.bin`); the tests play exported cartridges in openMSX
+  and check they write exactly the same sound-chip registers as the web
+  engine.
 
 Code: `js/core.js` holds the state, audio and undo, and each window is a
 module in `js/views/`: `playlist`, `rack`, `pianoroll`, `tracker`,
@@ -352,6 +361,6 @@ test/run_tests.sh   # optional: automated tests in openMSX + C-BIOS
 | `tools/gen_song.py` | Preset instruments and demo song data |
 | `tools/gen_replayer.py` | Builds `replayer/mtkplay.asm` from the engine core (+ `tools/replayer_*.asm`) |
 | `replayer/` | Standalone game replayer and example cartridge (`example/demo.mtk` is the demo song) |
-| `web/` | MSXTRACK Studio: the FL Studio-style browser version (engine port, PSG emulation, playlist, channel rack, piano roll, mixer, MP3/WAV export) |
+| `web/` | MSXTRACK Studio: the FL Studio-style browser version (engine port, PSG emulation, playlist, channel rack, piano roll, mixer, MP3/WAV/.ROM export) |
 | `site/` | The project website (deployed with `.github/workflows/pages.yml`) |
 | `test/` | openMSX tests for the tracker and the replayer (including an emulated disk BDOS); `test/web/` tests the web version |

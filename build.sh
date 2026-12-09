@@ -16,3 +16,7 @@ echo "built build/msxtrack.rom"
 python3 tools/gen_replayer.py src tools replayer/mtkplay.asm
 (cd replayer/example && pasmo --bin example.asm ../../build/example.rom)
 echo "built replayer/mtkplay.asm and build/example.rom"
+# the song cartridge template the web version joins with a song (.ROM export)
+mkdir -p web/rom
+(cd replayer/songrom && pasmo --bin songrom.asm ../../web/rom/songrom.bin ../../build/songrom.sym)
+echo "built web/rom/songrom.bin"

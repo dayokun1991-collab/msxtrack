@@ -203,6 +203,13 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
     await page.click('#dlg-export button[value=cancel]');
     return p;
   };
+  const romf = await exportAs('rom');
+  const rom = fs.readFileSync(romf);
+  const ref = await ev(() => Array.from(window.msxtrack.app.song.compacted().toMTK()));
+  check('export .ROM: a cartridge with the song in it', rom.length % 16384 === 0 && rom[0] === 0x41 && rom[1] === 0x42
+    && rom.indexOf(Buffer.from(ref)) > 0, `${rom.length} bytes`);
+  check('... the audio options are hidden for a ROM', await ev(() => { document.querySelector('input[name=fmt][value=rom]').click(); return document.getElementById('exp-audio').hidden; }));
+  await page.keyboard.press('Escape').catch(() => {});
   const mp3 = await exportAs('mp3');
   check('export MP3', fs.statSync(mp3).size > 50000, `${fs.statSync(mp3).size} bytes`);
   await page.click('#v-mixer');
