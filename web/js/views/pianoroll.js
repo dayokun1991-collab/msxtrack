@@ -11,7 +11,7 @@ const scroller = $('pr-scroll'), gridCv = $('pr-grid'), keysCv = $('pr-keys');
 const velScroll = $('pr-vel-scroll'), velCv = $('pr-vel');
 const EMPTY = { note: 0, ins: 0, vol: null, fx: null, param: 0 };
 // the selected note is remembered by its start row, so it survives edits elsewhere
-let lastLen = 4, selRow = -1, didScroll = false, lastKey = '';
+let lastLen = 4, didScroll = false, lastKey = '';
 
 const isBlack = (n) => [1, 3, 6, 8, 10].includes((n - 1) % 12);
 const yOf = (n) => (NOTES - n) * RH;
@@ -95,7 +95,7 @@ function render() {
   draw();
   drawKeys();
   const key = `${app.pat}:${app.rollVoice}`;
-  if (key !== lastKey) { lastKey = key; didScroll = false; selRow = -1; }
+  if (key !== lastKey) { lastKey = key; didScroll = false; sel.clear(); }
   if (!didScroll) {           // start where the notes are
     const ns = voiceNotes(app.pat, app.rollVoice);
     const mid = ns.length ? ns.reduce((a, n) => a + n.note, 0) / ns.length : 49;
@@ -132,13 +132,18 @@ function draw() {
     ctx.globalAlpha = 1;
     ctx.fillStyle = 'rgba(0,0,0,.35)';
     ctx.fillRect(x + nw - 4, y + 2, 2, RH - 4);           // resize handle
-    if (n.row === selRow) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, nw - 2, RH - 2); }
+    if (sel.has(n.row)) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, nw - 2, RH - 2); }
     if (nw > 34) {
       ctx.fillStyle = 'rgba(0,0,0,.75)';
       ctx.font = '9px ui-monospace, monospace';
       ctx.fillText(noteName(n.note), x + 4, y + RH - 3);
     }
   });
+  if (band) {
+    ctx.fillStyle = 'rgba(255,200,80,.12)'; ctx.strokeStyle = 'rgba(255,200,80,.9)'; ctx.lineWidth = 1;
+    const bx = Math.min(band.x0, band.x1), by = Math.min(band.y0, band.y1), bw = Math.abs(band.x1 - band.x0), bh = Math.abs(band.y1 - band.y0);
+    ctx.fillRect(bx, by, bw, bh); ctx.strokeRect(bx + 0.5, by + 0.5, bw, bh);
+  }
   drawVel(notes);
   drawHead();
 }
@@ -190,6 +195,124 @@ function onPos() {
   draw();
 }
 
+// ---- selection and group edits ----
+// notes are remembered by their start rows, so a selection survives edits elsewhere
+const sel = new Set();
+let clip = null, hoverRow = -1, band = null;
+const selected = () => voiceNotes(app.pat, app.rollVoice).filter((n) => sel.has(n.row));
+function select(rows) { sel.clear(); for (const r of rows) sel.add(r); }
+
+// one undo step for a group edit
+function change(fn) {
+  const before = app.song.data.slice();
+  const res = fn();
+  if (app.song.data.some((b, i) => b !== before[i])) { pushUndo(before); songChanged(); emitChange(); }
+  draw();
+  return res;
+}
+
+// take notes out and put them back where f() says ({ row, note, len }, or
+// null to drop it). Two notes landing on one row cannot both play on a voice:
+// the first one stays. Returns the new start rows and how many were dropped.
+function rewrite(list, f) {
+  const p = app.pat, v = app.rollVoice, s = app.song;
+  const items = list.map((n) => {
+    const cell = s.getCell(p, n.row, v);
+    return { n, cell: { ...cell, ins: cell.ins || n.ins || app.ins }, t: f(n) };
+  });
+  [...list].sort((x, y) => y.row - x.row).forEach((n) => lift(p, v, n));   // last first keeps the rest tidy
+  const rows = [];
+  let dropped = 0;
+  items.filter((it) => it.t).sort((x, y) => x.t.row - y.t.row).forEach(({ cell, t }) => {
+    if (t.row < 0 || t.row >= s.patlen || rows.includes(t.row)) { dropped++; return; }
+    place(p, v, t.row, t.len, { ...cell, note: t.note });
+    rows.push(t.row);
+  });
+  return { rows, dropped };
+}
+
+// how far a group may go and stay inside the pattern and the 8 octaves
+function limitMove(list, dRow, dNote) {
+  const len = app.song.patlen;
+  const r0 = Math.min(...list.map((n) => n.row)), r1 = Math.max(...list.map((n) => n.row));
+  const n0 = Math.min(...list.map((n) => n.note)), n1 = Math.max(...list.map((n) => n.note));
+  return [clamp(dRow, -r0, len - 1 - r1), clamp(dNote, 1 - n0, NOTES - n1)];
+}
+
+function moveSelection(dRow, dNote) {
+  const list = selected();
+  if (!list.length) { showStatus('Select notes first: click one, Shift+click to add, Ctrl+drag a box'); return; }
+  [dRow, dNote] = limitMove(list, dRow, dNote);
+  if (!dRow && !dNote) return;
+  change(() => { select(rewrite(list, (n) => ({ row: n.row + dRow, note: n.note + dNote, len: n.len })).rows); });
+  if (dNote && list.length) jam(list[0].note + dNote, app.rollVoice, 8, list[0].ins || app.ins);
+}
+
+export function transpose(semis) {
+  const list = selected().length ? selected() : voiceNotes(app.pat, app.rollVoice);
+  if (!list.length) return;
+  const was = new Set(sel);
+  if (!was.size) select(list.map((n) => n.row));
+  const [, d] = limitMove(list, 0, semis);
+  if (d) change(() => { select(rewrite(list, (n) => ({ row: n.row, note: n.note + d, len: n.len })).rows); });
+  if (!was.size) sel.clear();
+  showStatus(d === semis ? `Transposed ${list.length} note${list.length > 1 ? 's' : ''} ${semis > 0 ? '+' : ''}${semis}` : d ? `Transposed by ${d}: more would leave the 8 octaves` : 'Already at the edge of the 8 octaves');
+}
+
+// snap the starts of the selected notes (or all) to a grid of q rows
+export function quantize(q) {
+  const all = !sel.size, list = all ? voiceNotes(app.pat, app.rollVoice) : selected();
+  if (!list.length) return;
+  const len = app.song.patlen;
+  const res = change(() => {
+    const r = rewrite(list, (n) => {
+      const row = Math.min(Math.round(n.row / q) * q, Math.floor((len - 1) / q) * q);
+      return { row, note: n.note, len: Math.max(1, n.len + n.row - row) };   // the end stays where it was
+    });
+    if (!all) select(r.rows);
+    return r;
+  });
+  showStatus(`Quantized ${list.length - res.dropped} note${list.length - res.dropped === 1 ? '' : 's'} to every ${q} step${q > 1 ? 's' : ''}` +
+    (res.dropped ? ` – ${res.dropped} landed on a row already taken and ${res.dropped > 1 ? 'were' : 'was'} removed (a voice plays one note at a time)` : ''));
+}
+
+function copySel(cut) {
+  const list = selected();
+  if (!list.length) { showStatus('Nothing selected to copy'); return; }
+  const r0 = list[0].row, s = app.song;
+  clip = list.map((n) => { const c = s.getCell(app.pat, n.row, app.rollVoice); return { dr: n.row - r0, len: n.len, cell: { ...c, ins: c.ins || n.ins || app.ins } }; });
+  clip.span = list[list.length - 1].row + list[list.length - 1].len - r0;
+  clip.from = r0;
+  if (cut) { change(() => { rewrite(list, () => null); }); sel.clear(); draw(); }
+  showStatus(`${cut ? 'Cut' : 'Copied'} ${list.length} note${list.length > 1 ? 's' : ''} – Ctrl+V pastes them where the mouse is`);
+}
+
+function paste(at) {
+  if (!clip) { showStatus('Copy some notes first (select them, Ctrl+C)'); return; }
+  const p = app.pat, v = app.rollVoice, len = app.song.patlen;
+  if (at < 0 || at >= len) at = 0;
+  const rows = [];
+  change(() => {
+    for (const c of clip) {
+      const r = at + c.dr;
+      if (r >= len) break;
+      place(p, v, r, c.len, { ...c.cell });
+      rows.push(r);
+    }
+  });
+  select(rows);
+  draw();
+  showStatus(rows.length < clip.length ? `Pasted ${rows.length} of ${clip.length} notes: the rest is past the pattern's end` : `Pasted ${rows.length} note${rows.length > 1 ? 's' : ''}`);
+}
+
+function deleteSel() {
+  const list = selected();
+  if (!list.length) return;
+  change(() => { rewrite(list, () => null); });
+  sel.clear();
+  draw();
+}
+
 // ---- mouse ----
 function hit(e) {
   const rect = gridCv.getBoundingClientRect();
@@ -201,17 +324,53 @@ function hit(e) {
   return { x, y, row, note, notes, idx, edge };
 }
 
+gridCv.addEventListener('pointermove', (e) => { hoverRow = hit(e).row; });
+gridCv.addEventListener('pointerleave', () => { hoverRow = -1; });
+
+// Ctrl+drag: select the notes in a box (Shift as well: add to the selection)
+function rubberBand(e, h) {
+  const keep = e.shiftKey ? new Set(sel) : new Set();
+  band = { x0: h.x, y0: h.y, x1: h.x, y1: h.y };
+  const update = (ev) => {
+    const m = hit(ev);
+    band.x1 = m.x; band.y1 = m.y;
+    const c0 = Math.floor(Math.min(band.x0, band.x1) / CW), c1 = Math.floor(Math.max(band.x0, band.x1) / CW);
+    const nHi = noteAt(Math.min(band.y0, band.y1)), nLo = noteAt(Math.max(band.y0, band.y1));
+    select(keep);
+    for (const n of m.notes) if (n.note >= nLo && n.note <= nHi && n.row <= c1 && n.row + n.len - 1 >= c0) sel.add(n.row);
+    draw();
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', update);
+    window.removeEventListener('pointerup', up);
+    band = null;
+    draw();
+    if (sel.size) showStatus(`${sel.size} note${sel.size > 1 ? 's' : ''} selected – drag to move, ↑↓ transpose, Ctrl+C copy, Delete`);
+  };
+  update(e);
+  window.addEventListener('pointermove', update);
+  window.addEventListener('pointerup', up);
+}
+
 gridCv.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   e.preventDefault();
   gridCv.focus();
   const p = app.pat, v = app.rollVoice, h = hit(e);
+  if ((e.ctrlKey || e.metaKey) && h.idx < 0) { rubberBand(e, h); return; }
+  if ((e.shiftKey || e.ctrlKey || e.metaKey) && h.idx >= 0) {     // add or take away one note
+    const r = h.notes[h.idx].row;
+    if (sel.has(r)) sel.delete(r); else sel.add(r);
+    draw();
+    return;
+  }
   const before = app.song.data.slice();
-  let mode, n0;
+  let mode, n0, group = null;
   if (h.idx >= 0) {
     n0 = h.notes[h.idx];
-    selRow = n0.row;
     mode = h.edge ? 'resize' : 'move';
+    if (mode === 'move' && sel.has(n0.row) && sel.size > 1) group = selected();
+    else select([n0.row]);
     if (n0.ins) app.ins = n0.ins;
     jam(n0.note, v, 10, n0.ins || app.ins);
   } else {
@@ -221,10 +380,11 @@ gridCv.addEventListener('pointerdown', (e) => {
     place(p, v, h.row, len, { note: h.note, ins: app.ins, vol: null, fx: null, param: 0 });
     jam(h.note, v, 10);
     songChanged();
-    selRow = h.row;
+    select([h.row]);
   }
   const startCol = h.row, startNote = h.note;
   const drawCell = { note: h.note, ins: app.ins, vol: null, fx: null, param: 0 };
+  let last = '';
   draw();
   const moveFn = (ev) => {
     const m = hit(ev), s = app.song;
@@ -239,15 +399,12 @@ gridCv.addEventListener('pointerdown', (e) => {
       lift(p, v, n0);
       place(p, v, n0.row, len, cell);
       lastLen = len;
-    } else {                            // move
-      const cell = lift(p, v, n0);
-      const row = clamp(n0.row + m.row - startCol, 0, s.patlen - 1);
-      const note = clamp(n0.note + m.note - startNote, 1, NOTES);
-      // write the instrument out, so the note keeps its sound wherever it lands
-      const ins = cell.ins || n0.ins || app.ins;
-      place(p, v, row, n0.len, { ...cell, ins, note });
-      if (note !== n0.last) { n0.last = note; jam(note, v, 6, ins); }
-      selRow = row;
+    } else {                            // move one note, or the whole selection
+      const list = group || [n0];
+      const [dRow, dNote] = limitMove(list, m.row - startCol, m.note - startNote);
+      // the instrument is written out, so a note keeps its sound wherever it lands
+      select(rewrite(list, (n) => ({ row: n.row + dRow, note: n.note + dNote, len: n.len })).rows);
+      if (`${dNote}` !== last) { last = `${dNote}`; jam(n0.note + dNote, v, 6, n0.ins || app.ins); }
     }
     songChanged();
     draw();
@@ -266,27 +423,51 @@ gridCv.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   const h = hit(e);
   if (h.idx < 0) return;
-  deleteNote(h.notes[h.idx]);
+  const n = h.notes[h.idx];
+  if (sel.has(n.row) && sel.size > 1) { deleteSel(); return; }   // right-click a selected note: delete the selection
+  sel.delete(n.row);
+  change(() => { lift(app.pat, app.rollVoice, n); });
 });
-
-function deleteNote(n) {
-  const before = app.song.data.slice();
-  lift(app.pat, app.rollVoice, n);
-  pushUndo(before);
-  songChanged();
-  selRow = -1;
-  draw();
-  emitChange();
-}
 
 gridCv.addEventListener('keydown', (e) => {
-  if ((e.key === 'Delete' || e.key === 'Backspace') && selRow >= 0) {
-    e.preventDefault();
-    e.stopPropagation();
-    const n = voiceNotes(app.pat, app.rollVoice).find((x) => x.row === selRow);
-    if (n) deleteNote(n);
+  const mod = e.ctrlKey || e.metaKey, k = e.key;
+  const done = () => { e.preventDefault(); e.stopPropagation(); };
+  if (k === 'Delete' || k === 'Backspace') { done(); deleteSel(); return; }
+  if (mod && (k === 'a' || k === 'A')) { done(); select(voiceNotes(app.pat, app.rollVoice).map((n) => n.row)); draw(); return; }
+  if (mod && (k === 'c' || k === 'C')) { done(); copySel(false); return; }
+  if (mod && (k === 'x' || k === 'X')) { done(); copySel(true); return; }
+  if (mod && (k === 'v' || k === 'V')) { done(); paste(hoverRow >= 0 ? hoverRow : clip ? clip.from : 0); return; }
+  if (mod && (k === 'b' || k === 'B' || k === 'd' || k === 'D')) {        // duplicate right after the selection
+    done();
+    if (!sel.size) return;
+    copySel(false);
+    paste(clip.from + clip.span);
+    return;
   }
+  if (!mod && sel.size && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) {
+    done();
+    const big = e.shiftKey;
+    if (k === 'ArrowUp') moveSelection(0, big ? 12 : 1);
+    if (k === 'ArrowDown') moveSelection(0, big ? -12 : -1);
+    if (k === 'ArrowLeft') moveSelection(big ? -4 : -1, 0);
+    if (k === 'ArrowRight') moveSelection(big ? 4 : 1, 0);
+    return;
+  }
+  if (!mod && (k === 'q' || k === 'Q') && !e.repeat) { done(); quantize(+$('pr-q').value); return; }
+  if (k === 'Escape' && sel.size) { sel.clear(); draw(); }
 });
+
+// the tool buttons above the roll
+document.querySelector('.pr-tools').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.tr) transpose(+b.dataset.tr);
+  else if (b.dataset.act === 'quant') quantize(+$('pr-q').value);
+  else if (b.dataset.act === 'all') { select(voiceNotes(app.pat, app.rollVoice).map((n) => n.row)); draw(); }
+  else if (b.dataset.act === 'none') { sel.clear(); draw(); }
+  gridCv.focus();
+});
+export const rollSelection = () => [...sel].sort((a, b) => a - b);
 
 // velocity lane: drag to set the volume of the notes under the pointer
 velCv.addEventListener('pointerdown', (e) => {
@@ -331,11 +512,11 @@ document.querySelector('.pr-bar .voices').addEventListener('click', (e) => {
   const b = e.target.closest('[data-voice]');
   if (!b) return;
   app.rollVoice = +b.dataset.voice;
-  selRow = -1;
+  sel.clear();
   saveUI();
   render();
   showStatus(`Piano roll: voice ${'ABC'[app.rollVoice]}`);
 });
 
-export function resetRollScroll() { didScroll = false; selRow = -1; }
+export function resetRollScroll() { didScroll = false; sel.clear(); }
 registerView({ render, onPos, onInsChanged: render });

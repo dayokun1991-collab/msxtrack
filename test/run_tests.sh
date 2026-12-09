@@ -41,6 +41,9 @@ for t in small:DEMO:C-BIOS_MSX1 big:BIG:C-BIOS_MSX1 big:BIG:C-BIOS_MSX2 small:DE
   node test/web/engine_equiv.mjs "$ROMDIR/$rom.mtk" "$ROMDIR/$rom.log" || status=1
 done
 rm -rf "$ROMDIR"
+# the web engine's sound effects against the replayer's mtk_sfx
+echo "== sound effects over the music (replayer vs web engine)"
+node test/sfx/sfx_equiv.mjs C-BIOS_MSX1 || status=1
 rm -f "$SYMS" "$EXSYMS" "$EXSYMS.sym"
 [ $status -eq 0 ] && echo "ALL TESTS PASSED" || echo "SOME TESTS FAILED"
 exit $status

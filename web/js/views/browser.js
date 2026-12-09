@@ -1,8 +1,9 @@
 // Browser: song settings, instruments, patterns and example songs.
-import { MAXPAT } from '../mtk.js';
+import { MAXPAT, Song, INSSZ } from '../mtk.js';
+import { PRESETS, CATEGORIES, presetBytes } from '../presets.js';
 import {
   app, $, hex, edit, registerView, renderAll, setVal, insColor, patColor, jam, jamOff,
-  loadSong, fetchSong, confirmDiscard, showStatus, songChanged, pushUndo,
+  loadSong, fetchSong, confirmDiscard, showStatus, songChanged, pushUndo, jamPreset,
 } from '../core.js';
 import { setIns } from './instrument.js';
 import { setChannelIns, addChannel } from './rack.js';
@@ -16,6 +17,7 @@ function render() {
   $('song-info').textContent = `${s.length} positions · ${Math.floor(secs / 60)}:${String(Math.round(secs % 60)).padStart(2, '0')} long`;
   renderInsList();
   renderPatList();
+  renderLibrary();
 }
 
 function renderInsList() {
@@ -140,4 +142,81 @@ $('song-name').addEventListener('blur', () => {
   nameBefore = null;
 });
 
-registerView({ render, onInsChanged: renderInsList });
+// ---- the sound library: ready-made sounds, and the instruments of another .MTK ----
+const LIB_SOUNDS = PRESETS.map((p) => ({ name: p.name, cat: p.cat, bytes: presetBytes(p) }));
+const lib = { cat: CATEGORIES[0], sel: -1, file: null, fileSounds: [] };
+const libSounds = () => (lib.cat === 'file' ? lib.fileSounds : LIB_SOUNDS.filter((p) => p.cat === lib.cat));
+
+function renderLibrary() {
+  const cats = CATEGORIES.map((c) => [c, c]);
+  if (lib.file) cats.push(['file', lib.file]);
+  $('lib-cats').innerHTML = cats.map(([k, label]) =>
+    `<button aria-pressed="${k === lib.cat}" data-cat="${k}">${label}</button>`).join('');
+  $('lib-list').innerHTML = libSounds().map((p, k) =>
+    `<div class="lib-item${k === lib.sel ? ' sel' : ''}" role="option" aria-selected="${k === lib.sel}">` +
+    `<button data-k="${k}" title="Click to hear it">${p.name}</button>` +
+    `<button class="lib-use" data-use="${k}" title="Put this sound in instrument ${hex(app.ins, 1)}">Use</button></div>`).join('');
+  $('lib-target').textContent = `${hex(app.ins, 1)} ${app.song.insName(app.ins) || ''}`.trim();
+}
+
+function useSound(p) {
+  const o = app.song.insOffset(app.ins);
+  const changed = edit(() => {
+    if (p.bytes.every((b, i) => b === app.song.data[o + i])) return false;
+    app.song.data.set(p.bytes.subarray(0, INSSZ), o);
+    return true;
+  });
+  showStatus(changed ? `${p.name} is now instrument ${hex(app.ins, 1)} – Ctrl+Z brings the old sound back`
+    : `Instrument ${hex(app.ins, 1)} already is ${p.name}`);
+}
+
+$('lib-cats').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  lib.cat = b.dataset.cat; lib.sel = -1;
+  renderLibrary();
+});
+$('lib-list').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const list = libSounds();
+  if (b.dataset.use != null) { useSound(list[+b.dataset.use]); return; }
+  lib.sel = +b.dataset.k;
+  jamPreset(list[lib.sel].bytes, app.octave * 12 + 1, 0, 40);
+  // mark it in place: rebuilding the list would break a double-click
+  document.querySelectorAll('#lib-list .lib-item').forEach((el, k) => {
+    el.classList.toggle('sel', k === lib.sel);
+    el.setAttribute('aria-selected', k === lib.sel);
+  });
+});
+$('lib-list').addEventListener('dblclick', (e) => {
+  const b = e.target.closest('button[data-k]');
+  if (b) useSound(libSounds()[+b.dataset.k]);
+});
+$('lib-file-btn').addEventListener('click', () => $('lib-file').click());
+$('lib-file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) await loadLibraryFile(await f.arrayBuffer(), f.name);
+});
+
+// show the instruments of another song in the library (it does not load that song)
+export function loadLibraryFile(buf, fileName) {
+  let s;
+  try { s = Song.fromMTK(buf); } catch (err) { showStatus(err.message); return 0; }
+  lib.fileSounds = [];
+  for (let i = 1; i < 16; i++) {
+    const bytes = s.data.slice(s.insOffset(i), s.insOffset(i) + INSSZ);
+    const name = s.insName(i);
+    // skip slots nobody has touched: no name and silent steps
+    if (!name && !bytes.some((b, k) => k >= 16 && b)) continue;
+    lib.fileSounds.push({ name: name || `INSTR ${hex(i, 1)}`, cat: 'file', bytes });
+  }
+  lib.file = fileName.replace(/\.mtk$/i, '').slice(0, 14).toUpperCase() || 'FILE';
+  lib.cat = 'file'; lib.sel = -1;
+  renderLibrary();
+  showStatus(`${lib.fileSounds.length} sounds from ${fileName} – click to hear, Use to put one in instrument ${hex(app.ins, 1)}`);
+  return lib.fileSounds.length;
+}
+
+registerView({ render, onInsChanged: () => { renderInsList(); renderLibrary(); } });

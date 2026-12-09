@@ -133,6 +133,11 @@ export async function jam(note, voice, cut = 0xff, ins = app.ins) {
   if (app.playing && cut === 0xff) cut = 18;
   await audio.cmd({ type: 'jam', ch: voice, note, iv: ins << 4, fl: 0, par: 0, cut });
 }
+// preview 96 instrument bytes (a library sound) without putting them in the song
+export async function jamPreset(bytes, note, voice, cut = 0xff) {
+  if (app.playing && cut === 0xff) cut = 18;
+  await audio.cmd({ type: 'jamdata', ch: voice, note, bytes: Array.from(bytes), cut });
+}
 export function jamOff(voice) { audio.send({ type: 'jamoff', ch: voice }); }
 
 export function setMute(mute) {

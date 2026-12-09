@@ -6,6 +6,7 @@ import { makeRom, loadTemplate } from './rom.js';
 import { makeVgm } from './vgm.js';
 import { songToMidi } from './midifile.js';
 import { openMidiImport, setMidiVoice, midiMessage } from './views/midi.js';
+import './views/sfx.js';
 import {
   app, $, hex, audio, registerView, renderAll, emit, edit, undoRedo, togglePlay, stop, play, jam, jamOff,
   loadSong, fetchSong, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor,

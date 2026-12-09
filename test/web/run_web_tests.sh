@@ -13,6 +13,8 @@ out=$(node test/web/vgm_test.mjs web/songs/demo.mtk songs/neon_run.mtk songs/pix
 echo "$out" | grep -E "^FAIL|RESULT" | sed 's/^/VGM: /'
 out=$(node test/web/midi_test.mjs) || status=1
 echo "$out" | grep -E "^FAIL|RESULT" | sed 's/^/MIDI: /'
+out=$(node test/web/presets_test.mjs) || status=1
+echo "$out" | grep -E "^FAIL|RESULT" | sed 's/^/Sound library: /'
 if node -e "require('playwright')" 2>/dev/null; then
   PORT=8765
   (cd web && python3 -m http.server $PORT >/dev/null 2>&1) &

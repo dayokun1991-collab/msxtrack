@@ -39,6 +39,7 @@ export class Engine {
     this.jump = 0xff; this.brk = 0xff; this.first = 0; this.envMan = 0;
     this.rowFlag = 0; this.dispRow = 0; this.dispOrd = 0;
     this.jamCut = 30;
+    this.sfxOn = 0; this.sfxTime = 0; this.sfxChan = 0; this.sfxCh = newChannel();
     this.resetChans();
   }
 
@@ -96,7 +97,36 @@ export class Engine {
     }
     for (const c of this.ch) this.chanTick(c);
     this.first = 0;
+    if (this.sfxOn) this.sfxTick();
     return this.psgUpdate();
+  }
+
+  // ---- sound effects over the music (the game replayer's mtk_sfx) ----
+  // instrument `ins` at `note` on channel `chan`; a non-looping instrument
+  // ends after its last step, a looping one plays until sfxStop()
+  sfx(ins, note, chan) {
+    const c = newChannel();
+    for (const k in c) c[k] = 0;            // the Z80 code clears all 32 bytes
+    c.vol = 15; c.fx = 0xff; c.cut = 0xff; c.novr = 0xff;
+    c.insOff = this.insAddr(ins);
+    const d = this.data, len = d[c.insOff + I_LEN], loop = d[c.insOff + I_LOOP];
+    let spd = d[c.insOff + I_SPEED] || 1;
+    this.sfxTime = loop < len ? 0 : (len * spd) & 0xffff;
+    this.sfxChan = chan;
+    this.sfxCh = c;
+    this.triggerNote(c, note);
+    this.sfxOn = 1;
+  }
+  sfxStop() { this.sfxOn = 0; }
+  sfxTick() {
+    const c = this.sfxCh, m = this.ch[this.sfxChan];
+    this.chanTick(c);
+    // the effect replaces the music's sound on its channel
+    m.opl = c.opl; m.ovol = c.ovol; m.omix = c.omix; m.onoi = c.onoi;
+    if (this.sfxTime) {
+      this.sfxTime = (this.sfxTime - 1) & 0xffff;
+      if (!this.sfxTime) this.sfxOn = 0;
+    }
   }
 
   processRow() {

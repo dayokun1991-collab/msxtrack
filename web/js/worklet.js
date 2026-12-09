@@ -18,6 +18,7 @@ class MsxTrackProcessor extends AudioWorkletProcessor {
           type: 'levels',
           playing: e.playing,
           ch: e.ch.map((c) => ({ vol: c.active ? c.ovol : 0, ins: c.ins, step: c.step, active: c.active })),
+          sfx: e.sfxOn ? { ch: e.sfxChan, vol: e.sfxCh.ovol, left: e.sfxTime } : null,
         });
       }
     };
@@ -33,6 +34,10 @@ class MsxTrackProcessor extends AudioWorkletProcessor {
       case 'mix': this.synth.psg.setMix(m.gain, m.pan); break;
       case 'stop': e.playStop(); this.port.postMessage({ type: 'pos', ord: e.ordpos, row: e.row, playing: 0 }); break;
       case 'jam': e.jam(m.ch, m.note, m.iv, m.fl, m.par, m.cut); break;
+      case 'jamdata': // preview an instrument that is not in the song: it uses the spare slot 0
+        e.data.set(m.bytes, 160); e.setInstr(e.ch[m.ch], 0); e.jam(m.ch, m.note, 0, 0, 0, m.cut); break;
+      case 'sfx': e.sfx(m.ins, m.note, m.ch); break;          // like the game replayer's mtk_sfx
+      case 'sfxstop': e.sfxStop(); break;
       case 'jamoff': if (!e.playing) e.ch[m.ch].active = 0; break;
       case 'mute': e.ch.forEach((c, i) => { c.mute = m.mute[i] ? 1 : 0; }); break;
       case 'hz': this.synth.setHz(m.hz); break;

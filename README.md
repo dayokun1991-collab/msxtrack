@@ -215,6 +215,16 @@ https://dayokun1991-collab.github.io/msxtrack/app/
     note's volume.
   * A voice plays one note at a time, so the editor writes the note-offs
     that give notes their length.
+  * *Selecting:* Ctrl+drag a box, Shift+click to add or take away a note,
+    Ctrl+A for all. Drag a selected note to move the whole selection.
+  * *Editing the selection:* ↑↓ transpose (Shift: an octave), ←→ move a step
+    (Shift: 4), Ctrl+C / Ctrl+X / Ctrl+V copy, cut and paste where the mouse
+    is (also into another voice or pattern), Ctrl+B duplicates it right
+    after itself, Delete removes it. Each is one undo step.
+  * *Tools bar:* Select all / None, transpose −12 −1 +1 +12 and **Quantize**
+    to 1, 2, 4 or 8 steps (Q). With nothing selected they work on every note
+    of the voice. Quantize keeps each note's end; if two notes land on one
+    step, one is kept and the status line says so.
 * **Transport:**
   * Pattern / song mode, with Space to play and stop.
   * A bar:beat:step clock, a BPM display (it sets the song speed), and a
@@ -234,6 +244,20 @@ https://dayokun1991-collab.github.io/msxtrack/app/
     one step finely; the wheel and the keys (↑↓, PgUp/PgDn = an octave of
     pitch, ←→ to the next step, Delete to reset) set exact values. Both
     styles edit the same instrument.
+* **Sound library** (in the browser): about 50 ready-made sounds – drums,
+  basses, leads, keys and pads, arpeggio chords and classic game effects
+  (coin, jump, laser, explosion, power-up…). Click one to hear it (the song
+  is not changed); **Use** or double-click puts it in the selected
+  instrument, as one undo step. **Sounds from a .MTK file…** lists the
+  instruments of another song so you can borrow them the same way, without
+  loading that song.
+* **Sound effect tester** (**SFX** in the toolbar): 8 pads, each an
+  instrument, note and voice. Fire them (click, or keys 1–8) over the
+  playing song exactly as a game does with the replayer's `mtk_sfx`: the
+  effect takes over its voice until its last step, and a looping one plays
+  until **Stop effect**. It shows the `ld a,… : call mtk_sfx` line to copy
+  into your game. `test/sfx/sfx_equiv.mjs` checks the web engine's effects
+  against the Z80 replayer in openMSX, register by register.
 * **Also:** the tracker with the cartridge's keys and effects, undo/redo, and
   autosave in the browser.
 * **Same sound as on a real MSX.** `web/js/engine.js` is a line-by-line port
@@ -287,7 +311,9 @@ that the pitch sliders change the sound).
 `ui_full.cjs` tests the windows in combination: edits seen across windows,
 editing while it plays, undo/redo across windows, the limits (64 patterns,
 128 positions, 1-64 steps), keyboard focus, reload, and every export option.
-It ends with a seeded run of 400 random actions that checks the song stays
+`ui_features.cjs` tests MIDI, the sound library, the piano roll tools and
+the sound effect tester; `presets_test.mjs` plays every library sound.
+It (`ui_full.cjs`) ends with a seeded run of 400 random actions that checks the song stays
 valid and that undo gets back to the start
 (`node test/web/ui_full.cjs <url> <seed>` to try another seed).
 

@@ -52,6 +52,7 @@
     <label title="Video frequency: 60Hz (Japan/US MSX) or 50Hz (European MSX)"><span class="sr">MSX speed</span>
       <select id="hz"><option value="60">60 Hz</option><option value="50">50 Hz</option></select></label>
     <label class="vol" title="Master volume"><span class="sr">Master volume</span><input id="volume" type="range" min="0" max="100" value="80"></label>
+    <button id="btn-sfx" class="vbtn" aria-pressed="false" aria-controls="sfx-panel" title="Sound effect tester: fire instruments over the music like a game does">SFX</button>
     <button id="btn-midi" class="vbtn" aria-pressed="false" title="Play and record with a MIDI keyboard">MIDI</button>
     <button id="btn-help" title="Keys and effects" aria-label="Help">?</button>
   </nav>
@@ -75,6 +76,14 @@
         <summary>Instruments</summary>
         <div class="ins-list" id="ins-list" role="listbox" aria-label="Instruments"></div>
         <p class="note">Click to select (the piano keys play it). Drag onto a channel rack line to give it this instrument, or onto the rack to add a line.</p>
+      </details>
+      <details open>
+        <summary>Sound library</summary>
+        <div class="lib-cats" id="lib-cats" role="group" aria-label="Sound types"></div>
+        <div class="lib-list" id="lib-list" role="listbox" aria-label="Library sounds"></div>
+        <button id="lib-file-btn" class="lib-file-btn" title="Show the instruments of another .MTK song here, to hear and use them">Sounds from a .MTK file…</button>
+        <input type="file" id="lib-file" accept=".mtk,.MTK" hidden>
+        <p class="note">Click a sound to hear it. <b>Use</b> (or double-click) puts it in the selected instrument, <span id="lib-target"></span>. Undo brings the old one back.</p>
       </details>
       <details open>
         <summary>Patterns</summary>
@@ -131,7 +140,22 @@
             <button role="radio" data-voice="1" aria-checked="false">Voice B</button>
             <button role="radio" data-voice="2" aria-checked="false">Voice C</button>
           </div>
-          <span class="whint">Draw: click · length: drag · move: drag a note · resize: drag its end · delete: right-click · new notes use <b id="pr-ins"></b></span>
+          <div class="pr-tools" role="toolbar" aria-label="Note tools">
+            <button data-act="all" title="Select all notes of this voice (Ctrl+A)">Select all</button>
+            <button data-act="none" title="Select nothing (Esc)">None</button>
+            <span class="sep"></span>
+            <button data-tr="-12" title="Transpose the selection (or every note) an octave down (Shift+↓)">−12</button>
+            <button data-tr="-1" title="Transpose a semitone down (↓)">−1</button>
+            <button data-tr="1" title="Transpose a semitone up (↑)">+1</button>
+            <button data-tr="12" title="Transpose an octave up (Shift+↑)">+12</button>
+            <span class="sep"></span>
+            <button data-act="quant" title="Snap the starts of the selected notes (or every note) to the grid (Q)">Quantize</button>
+            <select id="pr-q" aria-label="Quantize grid" title="Quantize grid, in steps">
+              <option value="1">1 step</option><option value="2">2 steps</option><option value="4" selected>4 steps</option><option value="8">8 steps</option>
+            </select>
+          </div>
+          <span class="whint">Draw: click · length: drag · move: drag a note · resize: drag its end · delete: right-click · new notes use <b id="pr-ins"></b><br>
+            Select: Ctrl+drag a box, Shift+click · drag a selected note moves them all · ↑↓←→ move (Shift: octave / 4 steps) · Ctrl+C/X/V copy, cut, paste at the mouse · Ctrl+B duplicate · Delete</span>
         </div>
         <div class="pr-scroll" id="pr-scroll">
           <canvas id="pr-keys" class="pr-keys"></canvas>
@@ -245,6 +269,18 @@
     </div>
   </form>
 </dialog>
+
+<section class="sfx-panel" id="sfx-panel" hidden aria-labelledby="sfx-h" tabindex="-1">
+  <div class="sfx-head"><h2 id="sfx-h">Sound effect tester</h2><button id="sfx-close" aria-label="Close the sound effect tester">✕</button></div>
+  <p class="note">Fires instruments as sound effects over the music, exactly as the game replayer's <code>mtk_sfx</code> does: the effect takes over its voice until its last step (a looping instrument plays until you stop it). Play the song to hear them together. Keys <b>1</b>–<b>8</b> fire the pads while this window has the focus.</p>
+  <div class="sfx-pads" id="sfx-pads"></div>
+  <div class="sfx-foot">
+    <button id="sfx-play" title="Play or stop the song (Space)">▶ Music</button>
+    <button id="sfx-stop" title="End the sound effect (mtk_sfx_stop)">Stop effect</button>
+    <span class="sfx-state" id="sfx-state" role="status">No effect playing</span>
+  </div>
+  <div class="sfx-code"><code id="sfx-code">ld a,1 : ld b,49 : ld c,2 : call mtk_sfx</code><button id="sfx-copy" title="Copy the replayer call for the last effect">Copy</button></div>
+</section>
 
 <dialog id="dlg-midi">
   <form method="dialog">
