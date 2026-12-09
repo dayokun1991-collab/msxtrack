@@ -4,6 +4,9 @@ import { sccDefaults } from './sccdefaults.js';
 
 export const $ = (id) => document.getElementById(id);
 export const hex = (v, n = 2) => v.toString(16).toUpperCase().padStart(n, '0');
+// text for innerHTML and attributes: names come from song and MIDI files
+const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
 const STORE_KEY = 'msxtrack-web-song';
 const UI_KEY = 'msxtrack-web-ui';
 
@@ -344,7 +347,19 @@ export function showStatus(text) {
   statusTimer = setTimeout(() => el.classList.remove('show'), 2600);
 }
 
-export function setVal(id, v) { const el = $(id); if (el && document.activeElement !== el) el.value = v; }
+// a field shows the song's value, except while it is being typed in
+export function setVal(id, v) { const el = $(id); if (el && !(document.activeElement === el && el.dataset.typing)) el.value = v; }
+// once typing ends (Enter, Tab, a click elsewhere) every field shows what was
+// really kept: a clamped number, a refused tempo, a name in MSX letters
+for (const t of ['input', 'change', 'focusout']) {
+  document.addEventListener(t, (e) => {
+    const el = e.target;
+    if (!el?.matches?.('input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea')) return;
+    if (t === 'input') { el.dataset.typing = '1'; return; }
+    delete el.dataset.typing;
+    setTimeout(() => { for (const v of views) v.render?.(); });
+  }, true);
+}
 
 // colour of an instrument (the same in every window)
 export function insColor(i, light = 62) { return `hsl(${(i * 47 + 20) % 360} 75% ${light}%)`; }

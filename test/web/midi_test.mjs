@@ -90,6 +90,51 @@ check('hand-made: drums get no note-offs', [1, 3, 5, 7].every((r) => !c(r, 1).no
 check('hand-made: speed for 150 BPM at 60 Hz (6)', song.speed === 6, song.speed);
 check('hand-made: the name', song.name === 'HAND MADE');
 check('MSX note 37 is MIDI 60 (middle C)', toMidiNote(37) === 60);
+
+// ---- tempo changes, a re-struck note, the old song's groove ----
+{
+  const b2 = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 2, PPQ >> 8, PPQ & 255];
+  // 150 BPM, then 75 BPM at row 32
+  b2.push(...trk([[0, 0xff, 0x51, 3, 0x06, 0x1a, 0x80], [...vlq(32 * Q), 0xff, 0x51, 3, 0x0c, 0x35, 0x00], [0, 0xff, 0x2f, 0]]));
+  // C4 on at row 0, struck again at row 2, the first off at row 4, the second at row 20
+  b2.push(...trk([
+    [0, 0x90, 60, 100], [...vlq(2 * Q), 60, 90], [...vlq(2 * Q), 0x80, 60, 0], [...vlq(16 * Q), 60, 0],
+    [...vlq(24 * Q), 0x90, 64, 90], [...vlq(Q), 0x80, 64, 0],
+    [0, 0xff, 0x2f, 0],
+  ]));
+  const m2 = parseMidi(new Uint8Array(b2));
+  check('tempo changes are read', m2.tempos.length === 2 && m2.tempos[1].tick === 32 * Q, JSON.stringify(m2.tempos));
+  const grooved = Song.fromMTK(readFileSync('web/songs/demo.mtk'));
+  grooved.groove = [8, 4];
+  const g2 = m2.groups[0].key;
+  const { song: s2 } = midiToSong(m2, { voices: { [g2]: 0 }, sounds: { [g2]: 2 }, drums: [], base: grooved, name: 'T' });
+  check('import: the old song\'s groove is not kept', s2.groove.length === 0, s2.groove.join(' '));
+  check('import: speed 6 for 150 BPM', s2.speed === 6, s2.speed);
+  const f = s2.getCell(0, 32, 0);
+  check('import: the tempo change becomes F0C on row 32', f.fx === 0xf && f.param === 12, JSON.stringify(f));
+  check('import: a re-struck note keeps its own length (no note-off on row 4)', s2.getCell(0, 2, 0).note === 37 && s2.getCell(0, 4, 0).note === 0);
+  check('import: it ends on row 20', s2.getCell(0, 20, 0).note === NOTE_OFF);
+}
+
+// ---- export: Dxx starts the next position at its row, Bxx jumps, groove tempo ----
+{
+  const s = Song.fromMTK(readFileSync('web/songs/new.mtk'));
+  const E = { note: 0, ins: 0, vol: null, fx: null, param: 0 };
+  for (let p = 0; p < 3; p++) for (let r = 0; r < s.patlen; r++) for (let v = 0; v < 3; v++) s.setCell(p, r, v, E);
+  s.setCell(0, 0, 0, { note: 37, ins: 1, vol: null, fx: null, param: 0 });
+  s.setCell(0, 3, 1, { ...E, fx: 0xd, param: 8 });          // break to row 8 of the next position
+  s.setCell(1, 0, 0, { note: 61, ins: 1, vol: null, fx: null, param: 0 });   // skipped
+  s.setCell(1, 8, 0, { note: 49, ins: 1, vol: null, fx: null, param: 0 });
+  s.setCell(1, 9, 1, { ...E, fx: 0xb, param: 0 });          // jump back to the start: the end
+  s.setCell(2, 0, 0, { note: 73, ins: 1, vol: null, fx: null, param: 0 });   // never played
+  s.setOrder(0, 0); s.setOrder(1, 1); s.setOrder(2, 2); s.length = 3;
+  s.speed = 3; s.groove = [8, 4];
+  const mm = parseMidi(songToMidi(s, { hz: 60 }));
+  const ons = mm.notes.map((n) => [n.tick / (96 / 4), n.note - 23]);
+  check('export: Dxx skips the rows before its target row', ons.length === 2 && ons[0].join() === '0,37' && ons[1].join() === '4,49', JSON.stringify(ons));
+  const bpm2 = 60e6 / mm.tempo;
+  check('export: a groove plays at its average speed (8 4 -> 6 frames a row: 150 BPM)', Math.abs(bpm2 - 59.923 * 60 / 24) < 0.5, bpm2.toFixed(1));
+}
 let threw = false;
 try { parseMidi(new Uint8Array([1, 2, 3])); } catch { threw = true; }
 check('not a MIDI file: a clear error', threw);

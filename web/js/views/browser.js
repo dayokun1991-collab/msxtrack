@@ -1,9 +1,9 @@
 // Browser: song settings, instruments, patterns and example songs.
-import { MAXPAT, Song, INSSZ, SCCINS } from '../mtk.js';
+import { MAXPAT, Song, INSSZ, SCCINS, I_SHAPE } from '../mtk.js';
 import { PRESETS, CATEGORIES, presetBytes } from '../presets.js';
 import {
   app, $, hex, edit, registerView, renderAll, setVal, insColor, patColor, jam, jamOff,
-  loadSong, fetchSong, confirmDiscard, showStatus, songChanged, pushUndo, jamPreset, setScc, isSccIns, insLabel,
+  loadSong, fetchSong, confirmDiscard, showStatus, songChanged, pushUndo, jamPreset, setScc, isSccIns, insLabel, esc,
 } from '../core.js';
 import { setIns } from './instrument.js';
 import { setChannelIns, addChannel } from './rack.js';
@@ -13,7 +13,7 @@ function render() {
   setVal('song-name', s.name);
   setVal('song-speed', s.speed);
   setVal('song-rows', s.patlen);
-  if (document.activeElement !== $('song-groove')) $('song-groove').value = s.groove.join(' ');
+  setVal('song-groove', s.groove.join(' '));
   $('song-scc').checked = app.scc;
   const secs = (s.length * s.patlen * s.rowTicks) / (app.hz === 50 ? 50.159 : 59.923);
   $('song-info').textContent = `${s.length} positions · ${Math.floor(secs / 60)}:${String(Math.round(secs % 60)).padStart(2, '0')} long`;
@@ -29,7 +29,7 @@ function renderInsList() {
   let h = '';
   for (let k = 1; k < 16; k++) {
     const i = bank + k;
-    h += `<button role="option" aria-selected="${i === app.ins}" class="${i === app.ins ? 'sel' : ''}${bank ? ' scc' : ''}" data-i="${i}" style="--c:${insColor(i)}"><b>${hex(k, 1)}</b>${app.song.insName(i) || '&nbsp;'}</button>`;
+    h += `<button role="option" aria-selected="${i === app.ins}" class="${i === app.ins ? 'sel' : ''}${bank ? ' scc' : ''}" data-i="${i}" style="--c:${insColor(i)}"><b>${hex(k, 1)}</b>${esc(app.song.insName(i)) || '&nbsp;'}</button>`;
   }
   $('ins-list').innerHTML = h;
 }
@@ -199,12 +199,16 @@ function renderLibrary() {
 function useSound(p) {
   if (isSccIns(app.ins)) { showStatus('Library sounds are PSG instruments: select a PSG instrument (A–C) first'); return; }
   const o = app.song.insOffset(app.ins);
+  // the instrument's sample drum stays (the shape byte's high nibble)
+  const smp = app.song.data[o + I_SHAPE] & 0xf0;
+  const bytes = p.bytes.slice(0, INSSZ);
+  bytes[I_SHAPE] = (bytes[I_SHAPE] & 15) | smp;
   const changed = edit(() => {
-    if (p.bytes.every((b, i) => b === app.song.data[o + i])) return false;
-    app.song.data.set(p.bytes.subarray(0, INSSZ), o);
+    if (bytes.every((b, i) => b === app.song.data[o + i])) return false;
+    app.song.data.set(bytes, o);
     return true;
   });
-  showStatus(changed ? `${p.name} is now instrument ${hex(app.ins, 1)} – Ctrl+Z brings the old sound back`
+  showStatus(changed ? `${p.name} is now instrument ${hex(app.ins, 1)}${smp ? ` (it keeps sample drum ${smp >> 4})` : ''} – Ctrl+Z brings the old sound back`
     : `Instrument ${hex(app.ins, 1)} already is ${p.name}`);
 }
 

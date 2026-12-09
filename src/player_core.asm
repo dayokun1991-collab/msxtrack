@@ -40,7 +40,9 @@ C_ONOI      equ 28          ; output: noise period
 C_OENV      equ 29
 C_PSPD      equ 30          ; tone portamento speed
 C_VIBPAR    equ 31          ; vibrato speed/depth
-CHSIZE      equ 32
+C_FX2       equ 32          ; second running effect (FF none), from the
+C_FXP2      equ 33          ;   second effect column: runs next to C_FX
+CHSIZE      equ 34
 
 ; ---- instrument structure ----
 I_LEN       equ 0
@@ -219,8 +221,24 @@ fx2_cell:
         bit 6,b
         ret z
         push hl
+        call fx_swap            ; its running effects go in the second slot
         call apply_fx
+        call fx_swap
         pop hl
+        ret
+
+; swap the two running-effect slots (keeps BC, DE, HL)
+fx_swap:
+        push bc
+        ld a,(ix+C_FX)
+        ld b,(ix+C_FX2)
+        ld (ix+C_FX2),a
+        ld (ix+C_FX),b
+        ld a,(ix+C_FXP)
+        ld b,(ix+C_FXP2)
+        ld (ix+C_FXP2),a
+        ld (ix+C_FXP),b
+        pop bc
         ret
 
 ; ticks for the next row: the song's groove if it has one, else the speed
@@ -279,6 +297,13 @@ process_cell:
         push hl
         ld (ix+C_CUT),0FFh
         ld (ix+C_DLY),0
+        ld a,d                  ; a new note also ends the second running
+        or a                    ; effect (here, so that a delayed note keeps
+        jr z,pc_keep2           ; the one its row's second column starts)
+        cp NOTE_OFF
+        jr z,pc_keep2
+        ld (ix+C_FX2),0FFh
+pc_keep2:
         bit 6,b
         jr z,pc_now
         ld a,b
@@ -337,7 +362,11 @@ ac_fx:  bit 6,b
 ac_note:
         ld a,(ix+C_FX)
         cp 3
+        jr z,ac_porta
+        ld a,(ix+C_FX2)
+        cp 3
         jr nz,trigger_note
+ac_porta:
         ld a,(ix+C_ACTIVE)
         or a
         jr z,trigger_note
@@ -717,113 +746,11 @@ ct_noi: ld (ix+C_ONOI),c
         ld (ix+C_OVOL),16
         ld (ix+C_OENV),1
 ct_noenv:
-        ; ---- running effects ----
-        ld a,(ix+C_FX)
-        cp 0FFh
-        jp z,ct_fxdone
-        or a
-        jr nz,ct_fx1
-        ld c,(ix+C_ARPC)        ; 0xy arpeggio
-        ld a,c
-        inc a
-        cp 3
-        jr c,ct_arp1
-        xor a
-ct_arp1:
-        ld (ix+C_ARPC),a
-        ld a,c
-        or a
-        jp z,ct_fxdone
-        ld a,(ix+C_FXP)
-        dec c
-        jr nz,ct_arpy
-        rrca
-        rrca
-        rrca
-        rrca
-ct_arpy:
-        and 0Fh
-        add a,b
-        ld b,a
-        jp ct_fxdone
-ct_fx1: ld c,a
-        ld a,(PL_FIRST)
-        or a
-        jp nz,ct_fxdone
-        ld a,c
-        cp 1
-        jr nz,ct_fx2
-        ld e,(ix+C_FXP)         ; 1xx slide up
-        ld d,0
-        ld l,(ix+C_SLDL)
-        ld h,(ix+C_SLDH)
-        or a
-        sbc hl,de
-        jr ct_sldst
-ct_fx2: cp 2
-        jr nz,ct_fx3
-        ld e,(ix+C_FXP)         ; 2xx slide down
-        ld d,0
-        ld l,(ix+C_SLDL)
-        ld h,(ix+C_SLDH)
-        add hl,de
-ct_sldst:
-        call clamp_pitch
-ct_sldst2:
-        ld (ix+C_SLDL),l
-        ld (ix+C_SLDH),h
-        jr ct_fxdone
-ct_fx3: cp 3
-        jr nz,ct_fx4
-        ld l,(ix+C_SLDL)        ; 3xx tone portamento
-        ld h,(ix+C_SLDH)
-        ld e,(ix+C_PSPD)
-        ld d,0
-        bit 7,h
-        jr nz,ct_pneg
-        or a
-        sbc hl,de
-        jr nc,ct_sldst2
-        ld hl,0
-        jr ct_sldst2
-ct_pneg:
-        add hl,de
-        jr nc,ct_sldst2
-        ld hl,0
-        jr ct_sldst2
-ct_fx4: cp 4
-        jr nz,ct_fxa
-        ld a,(ix+C_VIBPAR)      ; 4xy vibrato
-        rrca
-        rrca
-        rrca
-        rrca
-        and 0Fh
-        add a,(ix+C_VIBP)
-        ld (ix+C_VIBP),a
-        jr ct_fxdone
-ct_fxa: cp 0Ah
-        jr nz,ct_fxdone
-        ld a,(ix+C_FXP)         ; Axy volume slide
-        ld c,a
-        and 0F0h
-        jr z,ct_vdown
-        rrca
-        rrca
-        rrca
-        rrca
-        add a,(ix+C_VOL)
-        cp 16
-        jr c,ct_vset
-        ld a,15
-        jr ct_vset
-ct_vdown:
-        ld a,(ix+C_VOL)
-        sub c
-        jr nc,ct_vset
-        xor a
-ct_vset:
-        ld (ix+C_VOL),a
+        ; ---- running effects: both slots (B = arpeggio, kept) ----
+        call ct_runfx
+        call fx_swap
+        call ct_runfx
+        call fx_swap
 ct_fxdone:
         ; ---- pitch: note + arpeggio, clamped to 1..96 ----
         ld e,b
@@ -864,8 +791,11 @@ ct_nok: call note_period
         add hl,de
         ld a,(ix+C_FX)
         cp 4
+        jr z,ct_vib
+        ld a,(ix+C_FX2)
+        cp 4
         jr nz,ct_novib
-        call vib_offset
+ct_vib: call vib_offset
         add hl,de
 ct_novib:
         bit 7,h
@@ -955,6 +885,116 @@ cp_neg: ld a,h
         cp 0F0h
         ret nc
         ld hl,0F001h
+        ret
+
+; the running effect in C_FX/C_FXP for one frame (B = arpeggio offset)
+ct_runfx:
+        ld a,(ix+C_FX)
+        cp 0FFh
+        ret z
+        or a
+        jr nz,ct_fx1
+        ld c,(ix+C_ARPC)        ; 0xy arpeggio
+        ld a,c
+        inc a
+        cp 3
+        jr c,ct_arp1
+        xor a
+ct_arp1:
+        ld (ix+C_ARPC),a
+        ld a,c
+        or a
+        ret z
+        ld a,(ix+C_FXP)
+        dec c
+        jr nz,ct_arpy
+        rrca
+        rrca
+        rrca
+        rrca
+ct_arpy:
+        and 0Fh
+        add a,b
+        ld b,a
+        ret
+ct_fx1: ld c,a
+        ld a,(PL_FIRST)
+        or a
+        ret nz
+        ld a,c
+        cp 1
+        jr nz,ct_fx2
+        ld e,(ix+C_FXP)         ; 1xx slide up
+        ld d,0
+        ld l,(ix+C_SLDL)
+        ld h,(ix+C_SLDH)
+        or a
+        sbc hl,de
+        jr ct_sldst
+ct_fx2: cp 2
+        jr nz,ct_fx3
+        ld e,(ix+C_FXP)         ; 2xx slide down
+        ld d,0
+        ld l,(ix+C_SLDL)
+        ld h,(ix+C_SLDH)
+        add hl,de
+ct_sldst:
+        call clamp_pitch
+ct_sldst2:
+        ld (ix+C_SLDL),l
+        ld (ix+C_SLDH),h
+        ret
+ct_fx3: cp 3
+        jr nz,ct_fx4
+        ld l,(ix+C_SLDL)        ; 3xx tone portamento
+        ld h,(ix+C_SLDH)
+        ld e,(ix+C_PSPD)
+        ld d,0
+        bit 7,h
+        jr nz,ct_pneg
+        or a
+        sbc hl,de
+        jr nc,ct_sldst2
+        ld hl,0
+        jr ct_sldst2
+ct_pneg:
+        add hl,de
+        jr nc,ct_sldst2
+        ld hl,0
+        jr ct_sldst2
+ct_fx4: cp 4
+        jr nz,ct_fxa
+        ld a,(ix+C_VIBPAR)      ; 4xy vibrato
+        rrca
+        rrca
+        rrca
+        rrca
+        and 0Fh
+        add a,(ix+C_VIBP)
+        ld (ix+C_VIBP),a
+        ret
+ct_fxa: cp 0Ah
+        ret nz
+        ld a,(ix+C_FXP)         ; Axy volume slide
+        ld c,a
+        and 0F0h
+        jr z,ct_vdown
+        rrca
+        rrca
+        rrca
+        rrca
+        add a,(ix+C_VOL)
+        cp 16
+        jr c,ct_vset
+        ld a,15
+        jr ct_vset
+ct_vdown:
+        ld a,(ix+C_VOL)
+        sub c
+        jr nc,ct_vset
+        xor a
+ct_vset:
+        ld (ix+C_VOL),a
         ret
 
 ; vibrato offset for channel IX -> DE (destroys A, BC)
@@ -1124,6 +1164,7 @@ rc_clr: ld (hl),a
         ld (ix+C_MUTE),c
         ld (ix+C_VOL),15
         ld (ix+C_FX),0FFh
+        ld (ix+C_FX2),0FFh
         ld (ix+C_CUT),0FFh
         ld (ix+C_NOVR),0FFh
         ld (ix+C_OPL),1

@@ -25,6 +25,10 @@ export function burstTimes(count) {
 
 const s8 = (v) => (v & 0x80 ? (v & 0xff) - 256 : v & 0xff);
 const w16 = (v) => v & 0xffff;
+function swapFx(c) {
+  let t = c.fx; c.fx = c.fx2; c.fx2 = t;
+  t = c.fxp; c.fxp = c.fxp2; c.fxp2 = t;
+}
 
 // signed 16-bit clamp to -4095..4095 (clamp_pitch)
 function clampPitch(hl) {
@@ -39,6 +43,7 @@ function newChannel() {
     swp: 0, sld: 0, fx: 0xff, fxp: 0, arpc: 0, vibp: 0, cut: 0xff, dly: 0,
     dnote: 0, div: 0, dfl: 0, det: 0, novr: 0xff, mute: 0,
     opl: 1, ovol: 0, omix: 0, onoi: 0, oenv: 0, pspd: 0, vibpar: 0,
+    fx2: 0xff, fxp2: 0,             // the second running effect (second effect column)
   };
 }
 
@@ -243,7 +248,7 @@ export class Engine {
   sfx(ins, note, chan) {
     const c = newChannel();
     for (const k in c) c[k] = 0;            // the Z80 code clears all 32 bytes
-    c.vol = 15; c.fx = 0xff; c.cut = 0xff; c.novr = 0xff;
+    c.vol = 15; c.fx = 0xff; c.fx2 = 0xff; c.cut = 0xff; c.novr = 0xff;
     c.insOff = this.insAddr(ins);
     const d = this.data, len = d[c.insOff + I_LEN], loop = d[c.insOff + I_LOOP];
     let spd = d[c.insOff + I_SPEED] || 1;
@@ -274,7 +279,11 @@ export class Engine {
     // the second effect column, after the cells
     let f = this.fx2ptr + this.dispRow * FX2ROW;
     for (const c of this.ch) {
-      if (this.data[f] & 0x40) this.applyFx(c, this.data[f] & 15, this.data[f + 1]);
+      if (this.data[f] & 0x40) {            // its running effects use the second slot
+        swapFx(c);
+        this.applyFx(c, this.data[f] & 15, this.data[f + 1]);
+        swapFx(c);
+      }
       f += 2;
     }
     this.sccRow();
@@ -308,6 +317,9 @@ export class Engine {
     const note = d[a], iv = d[a + 1], fl = d[a + 2], par = d[a + 3];
     c.cut = 0xff;
     c.dly = 0;
+    // a new note also ends the second running effect (here, so that a
+    // delayed note keeps the one its row's second column starts)
+    if (note && note !== NOTE_OFF) c.fx2 = 0xff;
     if ((fl & 0x40) && (fl & 15) === 9 && par) {
       let n = (par + 1) & 255;
       if (n === 0) n = 255;
@@ -324,7 +336,7 @@ export class Engine {
     if (fl & 0x40) this.applyFx(c, fl & 15, par);
     if (!note) return;
     if (note === NOTE_OFF) { c.active = 0; return; }
-    if (c.fx === 3 && c.active) {           // tone portamento
+    if ((c.fx === 3 || c.fx2 === 3) && c.active) {           // tone portamento
       const cur = w16(notetab[Math.min(c.note, 96)] + c.sld);
       c.note = note;
       c.sld = w16(cur - notetab[Math.min(note, 96)]);
@@ -385,7 +397,29 @@ export class Engine {
     c.omix = flags & 3;
     if (flags & 4) { c.ovol = 16; c.oenv = 1; }
 
-    // running effects
+    // running effects: both slots
+    arp = this.runFx(c, arp);
+    swapFx(c);
+    arp = this.runFx(c, arp);
+    swapFx(c);
+
+    // pitch: note + arpeggio clamped to 1..96
+    let n = w16(c.note + s8(arp));
+    if (n & 0x8000) n = 1;
+    else if (n >> 8) n = 96;
+    else if (n === 0) n = 1;
+    else if (n >= 97) n = 96;
+    let per = w16(notetab[n] + c.swp + c.sld + s8(c.det));
+    if (c.fx === 4 || c.fx2 === 4) per = w16(per + this.vibOffset(c));
+    if (per & 0x8000) per = 1;
+    else if ((per >> 8) >= 0x10) per = 0x0fff;
+    else if (per === 0) per = 1;
+    c.opl = per;
+    this.envAndStep(c, per);
+  }
+
+  // the running effect in c.fx/c.fxp for one frame; returns the arpeggio offset
+  runFx(c, arp) {
     if (c.fx !== 0xff) {
       if (c.fx === 0) {
         const n = c.arpc;
@@ -410,19 +444,11 @@ export class Engine {
       }
     }
 
-    // pitch: note + arpeggio clamped to 1..96
-    let n = w16(c.note + s8(arp));
-    if (n & 0x8000) n = 1;
-    else if (n >> 8) n = 96;
-    else if (n === 0) n = 1;
-    else if (n >= 97) n = 96;
-    let per = w16(notetab[n] + c.swp + c.sld + s8(c.det));
-    if (c.fx === 4) per = w16(per + this.vibOffset(c));
-    if (per & 0x8000) per = 1;
-    else if ((per >> 8) >= 0x10) per = 0x0fff;
-    else if (per === 0) per = 1;
-    c.opl = per;
+    return arp;
+  }
 
+  envAndStep(c, per) {
+    const d = this.data, ins = c.insOff;
     // hardware envelope period
     if (c.oenv) {
       const mode = d[ins + I_EMODE];
@@ -484,7 +510,7 @@ export class Engine {
   // preview one cell on a voice (0-2 PSG, 3-7 SCC; like the tracker's jam_cell)
   jam(ch, note, iv, fl, par, cut = this.jamCut) {
     const c = this.voice(ch);
-    c.fx = 0xff; c.dly = 0; c.cut = cut & 255;
+    c.fx = 0xff; c.fx2 = 0xff; c.dly = 0; c.cut = cut & 255;
     if (!(fl & 0x80)) c.vol = 15;
     if ((fl & 15) === 9) fl &= ~0x40;
     if (ch >= 3) this.withScc(() => this.applyCell(c, note, iv, fl, par));

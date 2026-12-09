@@ -2,64 +2,66 @@
 ; RAM used by the replayer (MTK_RAM must be defined before including)
 ; ---------------------------------------------------------------------------
 mtk_CHAN0       equ MTK_RAM
-mtk_CHAN1       equ MTK_RAM+32
-mtk_CHAN2       equ MTK_RAM+64
-mtk_SFXCH       equ MTK_RAM+96
-mtk_PSGREG      equ MTK_RAM+128         ; 14 bytes
-mtk_PL_PLAYING  equ MTK_RAM+142
-mtk_PL_TICK     equ MTK_RAM+143
-mtk_PL_SPEED    equ MTK_RAM+144
-mtk_PL_ORDPOS   equ MTK_RAM+145
-mtk_PL_ROW      equ MTK_RAM+146
-mtk_PL_PATPTR   equ MTK_RAM+147         ; 2 bytes
-mtk_PL_JUMP     equ MTK_RAM+149
-mtk_PL_BREAK    equ MTK_RAM+150
-mtk_PL_FIRST    equ MTK_RAM+151
-mtk_PL_ENVTRIG  equ MTK_RAM+152
-mtk_PL_ENVMAN   equ MTK_RAM+153
-mtk_PL_ROWFLAG  equ MTK_RAM+154
-mtk_PL_DISPROW  equ MTK_RAM+155
-mtk_PL_DISPORD  equ MTK_RAM+156
-mtk_PU_BIT      equ MTK_RAM+157
-mtk_SNG_SPEED   equ MTK_RAM+158         ; these four stay in file order
-mtk_SNG_PATLEN  equ MTK_RAM+159
-mtk_SNG_LEN     equ MTK_RAM+160
-mtk_SNG_LOOP    equ MTK_RAM+161
-mtk_PL_ORDERS   equ MTK_RAM+162         ; 2 bytes
-mtk_PL_INSTR    equ MTK_RAM+164         ; 2 bytes
-mtk_PATBASE     equ MTK_RAM+166         ; 2 bytes
-mtk_NUMPAT      equ MTK_RAM+168
-mtk_SFX_ON      equ MTK_RAM+169
-mtk_SFX_CHAN    equ MTK_RAM+170
-mtk_SFX_TIME    equ MTK_RAM+171         ; 2 bytes, 0 = until stopped
-mtk_SFX_INSTR   equ MTK_RAM+173         ; 2 bytes
-mtk_PL_GRVPOS   equ MTK_RAM+175
-mtk_PL_GRVOFF   equ MTK_RAM+176
-mtk_EXT_PTRS    equ MTK_RAM+177         ; extension data in the song (0 = none):
-mtk_PL_FX2BASE  equ MTK_RAM+177         ;   second effect columns
-mtk_SCC_INSTR   equ MTK_RAM+179         ;   SCC instruments
-mtk_SCC_WAVES   equ MTK_RAM+181         ;   SCC waveforms
-mtk_SCC_PATS    equ MTK_RAM+183         ;   SCC patterns
-mtk_SMP_TAB     equ MTK_RAM+185         ;   sample drums
-mtk_PL_FX2PTR   equ MTK_RAM+187         ; 2 bytes
-mtk_SNG_GROOVE  equ MTK_RAM+189         ; 9 bytes, copied from the song
-mtk_SMP_ON      equ MTK_RAM+198         ; a sample drum is playing
-mtk_SMP_CH      equ MTK_RAM+199
-mtk_SMP_PTR     equ MTK_RAM+200         ; 2 bytes
-mtk_SMP_LEFT    equ MTK_RAM+202         ; 2 bytes (bytes = 2 samples each)
-mtk_SMP_LEVEL   equ MTK_RAM+204
-mtk_SCC_SLOT    equ MTK_RAM+205         ; slot of the SCC (FF = none)
-mtk_SCC_HOME    equ MTK_RAM+206         ; page 2 slot to switch back to
-mtk_PL_CURPAT   equ MTK_RAM+207
-mtk_SCC_REGS    equ MTK_RAM+208         ; 16: periods 5x2, volumes 5, enable
-mtk_SCC_WLAST   equ MTK_RAM+224         ; 4: waveform last sent to voices 1-4
-mtk_SCC_WDIRTY  equ MTK_RAM+228         ; bits 0-3: send these waveforms
-mtk_SCC_WBUF    equ MTK_RAM+229         ; 4 x 32: the waveforms to send
-mtk_SCC_CH      equ MTK_RAM+357         ; 5 channels x 32 (like CHAN0-2)
-mtk_SCC_TMP     equ MTK_RAM+517
-mtk_SCC_HOLD    equ MTK_RAM+518         ; 2: PL_INSTR while the SCC voices run
-mtk_SCC_CODE    equ MTK_RAM+520         ; the code that switches page 2 runs here
-MTK_RAMSIZE     equ 520+mtk_scc_code_end-mtk_scc_code
+mtk_RAMV        equ MTK_RAM+4*mtk_CHSIZE-128    ; after the 4 channels
+mtk_RAMW        equ mtk_RAMV+5*mtk_CHSIZE-160   ; after the SCC channels
+mtk_CHAN1       equ MTK_RAM+1*mtk_CHSIZE
+mtk_CHAN2       equ MTK_RAM+2*mtk_CHSIZE
+mtk_SFXCH       equ MTK_RAM+3*mtk_CHSIZE
+mtk_PSGREG      equ mtk_RAMV+128         ; 14 bytes
+mtk_PL_PLAYING  equ mtk_RAMV+142
+mtk_PL_TICK     equ mtk_RAMV+143
+mtk_PL_SPEED    equ mtk_RAMV+144
+mtk_PL_ORDPOS   equ mtk_RAMV+145
+mtk_PL_ROW      equ mtk_RAMV+146
+mtk_PL_PATPTR   equ mtk_RAMV+147         ; 2 bytes
+mtk_PL_JUMP     equ mtk_RAMV+149
+mtk_PL_BREAK    equ mtk_RAMV+150
+mtk_PL_FIRST    equ mtk_RAMV+151
+mtk_PL_ENVTRIG  equ mtk_RAMV+152
+mtk_PL_ENVMAN   equ mtk_RAMV+153
+mtk_PL_ROWFLAG  equ mtk_RAMV+154
+mtk_PL_DISPROW  equ mtk_RAMV+155
+mtk_PL_DISPORD  equ mtk_RAMV+156
+mtk_PU_BIT      equ mtk_RAMV+157
+mtk_SNG_SPEED   equ mtk_RAMV+158         ; these four stay in file order
+mtk_SNG_PATLEN  equ mtk_RAMV+159
+mtk_SNG_LEN     equ mtk_RAMV+160
+mtk_SNG_LOOP    equ mtk_RAMV+161
+mtk_PL_ORDERS   equ mtk_RAMV+162         ; 2 bytes
+mtk_PL_INSTR    equ mtk_RAMV+164         ; 2 bytes
+mtk_PATBASE     equ mtk_RAMV+166         ; 2 bytes
+mtk_NUMPAT      equ mtk_RAMV+168
+mtk_SFX_ON      equ mtk_RAMV+169
+mtk_SFX_CHAN    equ mtk_RAMV+170
+mtk_SFX_TIME    equ mtk_RAMV+171         ; 2 bytes, 0 = until stopped
+mtk_SFX_INSTR   equ mtk_RAMV+173         ; 2 bytes
+mtk_PL_GRVPOS   equ mtk_RAMV+175
+mtk_PL_GRVOFF   equ mtk_RAMV+176
+mtk_EXT_PTRS    equ mtk_RAMV+177         ; extension data in the song (0 = none):
+mtk_PL_FX2BASE  equ mtk_RAMV+177         ;   second effect columns
+mtk_SCC_INSTR   equ mtk_RAMV+179         ;   SCC instruments
+mtk_SCC_WAVES   equ mtk_RAMV+181         ;   SCC waveforms
+mtk_SCC_PATS    equ mtk_RAMV+183         ;   SCC patterns
+mtk_SMP_TAB     equ mtk_RAMV+185         ;   sample drums
+mtk_PL_FX2PTR   equ mtk_RAMV+187         ; 2 bytes
+mtk_SNG_GROOVE  equ mtk_RAMV+189         ; 9 bytes, copied from the song
+mtk_SMP_ON      equ mtk_RAMV+198         ; a sample drum is playing
+mtk_SMP_CH      equ mtk_RAMV+199
+mtk_SMP_PTR     equ mtk_RAMV+200         ; 2 bytes
+mtk_SMP_LEFT    equ mtk_RAMV+202         ; 2 bytes (bytes = 2 samples each)
+mtk_SMP_LEVEL   equ mtk_RAMV+204
+mtk_SCC_SLOT    equ mtk_RAMV+205         ; slot of the SCC (FF = none)
+mtk_SCC_HOME    equ mtk_RAMV+206         ; page 2 slot to switch back to
+mtk_PL_CURPAT   equ mtk_RAMV+207
+mtk_SCC_REGS    equ mtk_RAMV+208         ; 16: periods 5x2, volumes 5, enable
+mtk_SCC_WLAST   equ mtk_RAMV+224         ; 4: waveform last sent to voices 1-4
+mtk_SCC_WDIRTY  equ mtk_RAMV+228         ; bits 0-3: send these waveforms
+mtk_SCC_WBUF    equ mtk_RAMV+229         ; 4 x 32: the waveforms to send
+mtk_SCC_CH      equ mtk_RAMV+357         ; 5 channels (like CHAN0-2)
+mtk_SCC_TMP     equ mtk_RAMW+517
+mtk_SCC_HOLD    equ mtk_RAMW+518         ; 2: PL_INSTR while the SCC voices run
+mtk_SCC_CODE    equ mtk_RAMW+520         ; the code that switches page 2 runs here
+MTK_RAMSIZE     equ mtk_SCC_CODE-MTK_RAM+mtk_scc_code_end-mtk_scc_code
 MTK_ENASLT          equ 0024h
 MTK_EXPTBL          equ 0FCC1h
 MTK_SLTTBL          equ 0FCC5h
@@ -298,7 +300,7 @@ mtk_xr_ch:
         push ix
         pop hl
         ld c,(ix+mtk_C_MUTE)
-        ld b,32
+        ld b,mtk_CHSIZE
 mtk_xr_clr:
         ld (hl),0
         inc hl
@@ -306,6 +308,7 @@ mtk_xr_clr:
         ld (ix+mtk_C_MUTE),c
         ld (ix+mtk_C_VOL),15
         ld (ix+mtk_C_FX),0FFh
+        ld (ix+mtk_C_FX2),0FFh
         ld (ix+mtk_C_CUT),0FFh
         ld (ix+mtk_C_NOVR),0FFh
         ld (ix+mtk_C_OPL),1
@@ -313,7 +316,7 @@ mtk_xr_clr:
         ld a,1
         call mtk_set_instr
         call mtk_psg_ins
-        ld de,32
+        ld de,mtk_CHSIZE
         add ix,de
         pop bc
         djnz mtk_xr_ch
@@ -376,7 +379,7 @@ mtk_ext_row:
 mtk_er_ch:
         push bc
         call mtk_process_cell
-        ld de,32
+        ld de,mtk_CHSIZE
         add ix,de
         pop bc
         djnz mtk_er_ch
@@ -453,7 +456,7 @@ mtk_et_v:
         ld a,(mtk_SCC_TMP)      ; voices 1-4 have their own waveform
         cp 4
         call c,mtk_scc_wave
-        ld de,32
+        ld de,mtk_CHSIZE
         add ix,de
         ld a,(mtk_SCC_TMP)
         inc a
@@ -638,15 +641,15 @@ mtk_sfx_tick:
         ld ix,mtk_SFXCH
         call mtk_chan_tick
         ld a,(mtk_SFX_CHAN)     ; the effect replaces the music on its channel
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld de,mtk_CHAN0+mtk_C_OPL
+        ld hl,mtk_CHAN0+mtk_C_OPL
+        ld de,mtk_CHSIZE
+        or a
+        jr z,mtk_st_ch
+mtk_st_ch1:
         add hl,de
+        dec a
+        jr nz,mtk_st_ch1
+mtk_st_ch:
         ex de,hl
         ld hl,mtk_SFXCH+mtk_C_OPL
         ld bc,5                 ; period, volume, mixer, noise
@@ -673,7 +676,7 @@ mtk_smp_ix:                     ; IX = the sample's channel
         ld a,(mtk_SMP_CH)
         or a
         ret z
-        ld de,32                ; (keeps B)
+        ld de,mtk_CHSIZE        ; (keeps B)
 mtk_smp_ix1:
         add ix,de
         dec a
@@ -794,7 +797,7 @@ mtk_sfx:
         add hl,de
         push hl
         ld hl,mtk_SFXCH         ; fresh channel state
-        ld b,32
+        ld b,mtk_CHSIZE
 mtk_sx_clr:
         ld (hl),0
         inc hl
@@ -802,6 +805,7 @@ mtk_sx_clr:
         ld ix,mtk_SFXCH
         ld (ix+mtk_C_VOL),15
         ld (ix+mtk_C_FX),0FFh
+        ld (ix+mtk_C_FX2),0FFh
         ld (ix+mtk_C_CUT),0FFh
         ld (ix+mtk_C_NOVR),0FFh
         pop hl

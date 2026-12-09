@@ -60,9 +60,15 @@ def main(src_dir, tools_dir, out_path):
     glue = open(f"{tools_dir}/replayer_glue.asm").read()
     names = identifiers(core) | identifiers(tables)
     body = rename(core, names) + "\n" + rename(tables, names)
+    # the core's plain number constants (channel layout, instrument layout)
+    # go first: the glue's RAM map is worked out from them, and an assembler
+    # pass must not see them only after code that uses those addresses
+    const = re.compile(r"^mtk_\w+\s+equ\s+[0-9][0-9A-Fa-f]*[hH]?\s*(;.*)?$")
+    consts = [ln for ln in body.split("\n") if const.match(ln)]
+    body = "\n".join(ln for ln in body.split("\n") if not const.match(ln))
     header = open(f"{tools_dir}/replayer_header.asm").read()
     with open(out_path, "w") as f:
-        f.write(header + "\n" + glue + "\n" + body + "\n")
+        f.write(header + "\n" + "\n".join(consts) + "\n" + glue + "\n" + body + "\n")
 
 
 if __name__ == "__main__":

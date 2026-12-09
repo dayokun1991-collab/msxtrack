@@ -2,7 +2,7 @@
 // files onto the three MSX voices.
 import { NOTE_OFF, clamp } from '../mtk.js';
 import { parseMidi, midiToSong, defaultVoices, fromMidiNote } from '../midifile.js';
-import { app, $, hex, edit, jam, jamOff, loadSong, showStatus } from '../core.js';
+import { app, $, hex, edit, jam, jamOff, loadSong, showStatus, esc } from '../core.js';
 import { enterNote } from './tracker.js';
 
 // ---------------------------------------------------------------------------
@@ -43,10 +43,13 @@ function noteOff(m) {
   if (!h) return;
   held.delete(m);
   if (![...held.values()].some((x) => x.voice === h.voice)) jamOff(h.voice);
-  // a recorded note ends where the key is let go (if nothing is there)
+  // a recorded note ends where the key is let go (if nothing is there, and
+  // no other note started on the voice in between: that one already ended it)
   if (h.row >= 0 && app.playing && app.playPat === h.pat && app.playRow > h.row) {
-    const c = app.song.getCell(h.pat, app.playRow, h.voice);
-    if (!c.note) edit(() => app.song.setCell(h.pat, app.playRow, h.voice, { ...c, note: NOTE_OFF }));
+    const s = app.song;
+    for (let r = h.row + 1; r < app.playRow; r++) if (s.getCell(h.pat, r, h.voice).note) return;
+    const c = s.getCell(h.pat, app.playRow, h.voice);
+    if (!c.note) edit(() => s.setCell(h.pat, app.playRow, h.voice, { ...c, note: NOTE_OFF }));
   }
 }
 
@@ -80,7 +83,8 @@ const dlg = $('dlg-midi');
 let parsed = null, fileName = '';
 
 const NOTE_NAMES = ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'];
-const midiName = (m) => `${NOTE_NAMES[m % 12]}${Math.floor(m / 12) - 1}`;
+// a MIDI note as the tracker will write it (notes outside C-1..B-8 are moved into it)
+const midiName = (m) => { const n = fromMidiNote(m); return n < 1 ? 'below C-1' : n > 96 ? 'above B-8' : `${NOTE_NAMES[(n - 1) % 12]}${Math.floor((n - 1) / 12) + 1}`; };
 const findIns = (re, fallback) => {
   for (let i = 1; i < 16; i++) if (re.test(app.song.insName(i))) return i;
   return fallback;
@@ -101,15 +105,16 @@ export function openMidiImport(buf, name) {
     return g.hi < 60 ? bass : lead;
   };
   const insOpts = (sel) => Array.from({ length: 15 }, (_, k) => k + 1)
-    .map((i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${hex(i, 1)} ${app.song.insName(i)}</option>`).join('');
+    .map((i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${hex(i, 1)} ${esc(app.song.insName(i))}</option>`).join('');
   $('mi-groups').innerHTML = `<tr><th>Track</th><th>Notes</th><th>Range</th><th>Voice</th><th>Sound</th></tr>${parsed.groups.map((g) => {
-    const nm = g.name || `Track ${g.track + 1}`;
+    const nm = esc(g.name || `Track ${g.track + 1}`);
     return `<tr><td>${nm} <small>ch ${g.ch + 1}${g.drums ? ' · drums' : ''}</small></td>
       <td>${g.count}</td><td>${g.drums ? '' : `${midiName(g.lo)}–${midiName(g.hi)}`}</td>
       <td><select data-g="${g.key}" aria-label="Voice for ${nm}">${opts(voices[g.key] ?? 3)}</select></td>
       <td>${g.drums ? '<small>kick, snare, hi-hat</small>' : `<select data-s="${g.key}" aria-label="Sound for ${nm}">${insOpts(soundFor(g))}</select>`}</td></tr>`;
   }).join('')}`;
-  $('mi-bpm').textContent = `${Math.round(60e6 / parsed.tempo)} BPM`;
+  const nt = parsed.tempos.length - 1;
+  $('mi-bpm').textContent = `${Math.round(60e6 / parsed.tempo)} BPM${nt ? ` (and ${nt} tempo change${nt > 1 ? 's' : ''}, written as Fxx)` : ''}`;
   $('mi-msg').textContent = '';
   dlg.showModal();
 }
@@ -124,12 +129,12 @@ $('mi-go').addEventListener('click', (e) => {
   const rackNote = (i, n) => app.rack.find((c) => c.ins === i)?.note || n;
   const kick = findIns(/KICK/, 6), snare = findIns(/SNARE/, 7), hat = findIns(/HAT/, 8);
   const drums = [{ ins: kick, note: rackNote(kick, 25) }, { ins: snare, note: rackNote(snare, 37) }, { ins: hat, note: rackNote(hat, 61) }];
-  const { song, cut } = midiToSong(parsed, {
+  const { song, cut, clamped } = midiToSong(parsed, {
     voices, sounds, drums, base: app.song, hz: app.hz,
-    rowsPerBeat: +$('mi-rows').value, transpose: clamp(+$('mi-tr').value || 0, -48, 48), name: fileName.toUpperCase(),
+    rowsPerBeat: +$('mi-rows').value, transpose: clamp(+$('mi-tr').value || 0, -48, 48), name: ((parsed.groups.every((g) => /^[A-H] /.test(g.name)) && parsed.title) || fileName).toUpperCase(),   // MSXTRACK's own files keep the song name
   });
   dlg.close();
-  loadSong(song, `Imported ${fileName}: ${song.length} positions${cut ? ` (the last ${cut} rows did not fit)` : ''}`);
+  loadSong(song, `Imported ${fileName}: ${song.length} positions${cut ? ` (the last ${cut} rows did not fit)` : ''}${clamped ? `; ${clamped} notes outside C-1..B-8 were moved into it` : ''}`);
   app.saved = false;
 });
 

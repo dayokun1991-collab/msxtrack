@@ -14,11 +14,17 @@ const MAX_FRAMES = 60 * 60 * 30;               // half an hour is plenty
 // the loop starts and ends (frame indexes)
 export function playFrames(songData) {
   const e = new Engine(songData.slice());
-  let wraps = 0, wrapAt = [];
-  const setOrd = e.setOrd.bind(e);
+  let wraps = 0, wrapAt = [], pending = false;
+  // the player picks the next position while it reads the last row: the
+  // wrap is when the row after that starts
+  const setOrd = e.setOrd.bind(e), processRow = e.processRow.bind(e);
   e.setOrd = (pos) => {
-    if (e.playing === 1 && (pos >= e.data[S_LEN] || pos <= e.ordpos)) wraps++;
+    if (e.playing === 1 && (pos >= e.data[S_LEN] || pos <= e.ordpos)) pending = true;
     setOrd(pos);
+  };
+  e.processRow = () => {
+    if (pending) { pending = false; wraps++; }
+    processRow();
   };
   e.playStart(1, 0, 0);
   const scc = new Song(songData).usesScc();

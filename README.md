@@ -277,7 +277,10 @@ https://dayokun1991-collab.github.io/msxtrack/app/
     swing. An Fxx effect switches back to a plain speed.
   * *Second effect column* in the tracker, after the first (the cursor
     moves into it with →): vibrato and a volume slide on the same row, for
-    example.
+    example. Its running effect (0, 1, 2, 3, 4, A) plays next to the first
+    column's, and a note delayed with 9xx keeps it. Start a portamento (3xx)
+    in the first column: on a note's own row the second column comes after
+    the note.
   * *Then play* in the channel settings chains instruments, for sounds
     longer than 16 steps (the chain and its length are shown).
   * *F (fine) flag* per step: the sweep value becomes a fixed offset for
@@ -307,10 +310,12 @@ https://dayokun1991-collab.github.io/msxtrack/app/
   playing song exactly as a game does with the replayer's `mtk_sfx`: the
   effect takes over its voice until its last step, and a looping one plays
   until **Stop effect**. It shows the `ld a,… : call mtk_sfx` line to copy
-  into your game. `test/replayer/sfx_equiv.mjs` checks the web engine's effects
+  into your game. Sample drums do not play as effects (only their tone
+  steps do), as in the replayer. `test/replayer/sfx_equiv.mjs` checks the web engine's effects
   against the Z80 replayer in openMSX, register by register.
-* **Also:** the tracker with the cartridge's keys and effects, undo/redo, and
-  autosave in the browser.
+* **Also:** the tracker with the cartridge's keys and effects (RETURN plays
+  from the position, SHIFT+RETURN from the cursor row; Tab past the last
+  voice leaves the grid), undo/redo, and autosave in the browser.
 * **Same sound as on a real MSX.** `web/js/engine.js` is a line-by-line port
   of the cartridge's replay engine. The tests check that it writes exactly
   the same sound-chip registers as the Z80 code, frame by frame (reference
@@ -376,7 +381,7 @@ the tracker's own engine, so songs sound exactly as they do in the editor:
 the test suite checks that the replayer and the tracker write identical PSG
 registers frame by frame.
 
-* About 3.5KB of code and tables, plus about 700 bytes of RAM (`MTK_RAMSIZE`)
+* About 3.5KB of code and tables, plus about 720 bytes of RAM (`MTK_RAMSIZE`)
   anywhere outside page 2.
 * It plays the song extensions too: groove, chained instruments, fine
   pitch and the second effect column (`test/replayer/ext_equiv.mjs` checks

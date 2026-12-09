@@ -9,7 +9,7 @@ import {
 const CW = 22, RH = 12, KW = 52, NOTES = 96;
 const scroller = $('pr-scroll'), gridCv = $('pr-grid'), keysCv = $('pr-keys');
 const velScroll = $('pr-vel-scroll'), velCv = $('pr-vel');
-const EMPTY = { note: 0, ins: 0, vol: null, fx: null, param: 0 };
+const EMPTY = { note: 0, ins: 0, vol: null, fx: null, param: 0, fx2: null, param2: 0 };
 // the selected note is remembered by its start row, so it survives edits elsewhere
 let lastLen = 4, didScroll = false, lastKey = '';
 
@@ -45,7 +45,7 @@ function lift(p, v, n) {
   const end = n.row + n.len;
   if (end < s.patlen) {
     const e = s.getCell(p, end, v);
-    if (e.note === NOTE_OFF && !e.ins && e.vol == null && e.fx == null) s.setCell(p, end, v, EMPTY);
+    if (e.note === NOTE_OFF && !e.ins && e.vol == null && e.fx == null && e.fx2 == null) s.setCell(p, end, v, EMPTY);
   }
   s.setCell(p, n.row, v, prevEventIsNote(p, v, n.row) ? { ...EMPTY, note: NOTE_OFF } : EMPTY);
   return cell;

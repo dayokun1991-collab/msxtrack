@@ -64,6 +64,7 @@ jam_cell:
         di
         call chan_ix
         ld (ix+C_FX),0FFh
+        ld (ix+C_FX2),0FFh
         ld (ix+C_DLY),0
         ld a,(JAM_CUT)
         ld (ix+C_CUT),a

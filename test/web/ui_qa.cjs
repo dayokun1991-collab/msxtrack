@@ -1,0 +1,152 @@
+// Browser checks for bugs found by making songs in MSXTRACK Studio: names
+// from files are shown as text, sound files that cannot make a sample are
+// refused, fields show what was kept, keyboard use, the piano roll keeps the
+// second effect column.
+// usage: node test/web/ui_qa.cjs http://localhost:8765/
+const { chromium } = require('playwright');
+
+const url = process.argv[2] || 'http://localhost:8765/';
+let fails = 0;
+const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra !== '' ? ` (${extra})` : ''}`); if (!ok) fails++; };
+
+// a mono 16-bit WAV
+function wav(samples, rate = 44100) {
+  const n = samples.length, b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVE', 8); b.write('fmt ', 12);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+  samples.forEach((v, i) => b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v)) * 32767), 44 + i * 2));
+  return b;
+}
+// a MIDI file with one track named `name`
+function midi(name) {
+  const vlq = (n) => { const o = [n & 127]; while ((n >>= 7)) o.unshift((n & 127) | 128); return o; };
+  const nm = Array.from(Buffer.from(name, 'latin1'));
+  const d = [0, 0xff, 0x03, ...vlq(nm.length), ...nm, 0, 0x90, 60, 100, ...vlq(96), 0x80, 60, 0, 0, 0xff, 0x2f, 0];
+  return Buffer.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, d.length, ...d]);
+}
+
+(async () => {
+  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('dialog', (d) => d.accept());
+  await page.goto(url);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForFunction(() => window.msxtrack && window.msxtrack.app.song.name === 'DEMO TUNE');
+  const ev = (f, a) => page.evaluate(f, a);
+  const status = () => page.textContent('#status');
+
+  // ---- a MIDI track name with HTML in it ----
+  await page.setInputFiles('#file-open', { name: 'evil.mid', mimeType: 'audio/midi', buffer: midi('<img src=x onerror="window.__xss=1">Evil') });
+  await page.waitForSelector('#dlg-midi[open]');
+  await page.waitForTimeout(300);
+  check('a MIDI track name is shown as text, its HTML does not run', !(await ev(() => window.__xss)) && (await page.textContent('#mi-groups')).includes('<img src=x'));
+  check('no <img> was made from it', (await page.$$('#mi-groups img')).length === 0);
+  await page.click('#mi-go');
+  await page.waitForFunction(() => !document.querySelector('#dlg-midi[open]'));
+
+  // ---- instrument and song names ----
+  await page.click('#tab-tracker');
+  await page.locator('#ins-list button[data-i="1"]').click();
+  await page.fill('#ins-name', '<i>ital');
+  await page.press('#ins-name', 'Enter');
+  check('an instrument name with HTML stays text in the list', (await page.$$('#ins-list i')).length === 0 && (await page.textContent('#ins-list')).includes('<I>ITAL'));
+  await page.fill('#song-name', 'Café Ñoño');
+  await page.press('#song-name', 'Tab');
+  await page.waitForTimeout(50);
+  check('accented letters become plain ones, and the field shows what was kept', (await ev(() => window.msxtrack.app.song.name)) === 'CAFE NONO' && (await page.inputValue('#song-name')) === 'CAFE NONO', await page.inputValue('#song-name'));
+
+  // ---- fields show the value that was kept ----
+  await page.fill('#ins-eper', '99999');
+  await page.press('#ins-eper', 'Enter');
+  await page.waitForTimeout(50);
+  check('Period 99999 is kept as 65535 and the field says so', (await page.inputValue('#ins-eper')) === '65535', await page.inputValue('#ins-eper'));
+  await page.fill('#song-groove', '5 3');
+  await page.press('#song-groove', 'Enter');
+  const bpm0 = await page.inputValue('#bpm');
+  await page.fill('#bpm', '180');
+  await page.press('#bpm', 'Enter');
+  await page.waitForTimeout(50);
+  check('a tempo refused while a groove is set goes back in the field', (await page.inputValue('#bpm')) === bpm0, `${bpm0} -> ${await page.inputValue('#bpm')}`);
+  await page.fill('#song-groove', '');
+  await page.press('#song-groove', 'Enter');
+
+  // ---- an instrument that plays itself next ----
+  await page.selectOption('#ins-next', '1');
+  check('"Then play" itself shows the chain', (await page.textContent('#ins-chain')).includes('1 → 1'), await page.textContent('#ins-chain'));
+  await page.selectOption('#ins-next', '0');
+
+  // ---- sound files for sample drums ----
+  await page.selectOption('#ins-smp', '5');
+  await page.setInputFiles('#smp-file', { name: 'tone.wav', mimeType: 'audio/wav', buffer: wav(Array.from({ length: 11025 }, (_, i) => Math.sin(i / 10) * 0.8)) });
+  await page.waitForFunction(() => window.msxtrack.app.song.sampleLength(5) > 0);
+  const L5 = await ev(() => window.msxtrack.app.song.sampleLength(5));
+  check('a 0.25 s sound file is not reported as cut', !(await status()).includes('cut'), await status());
+  check('the slot list shows its length', (await page.textContent('#ins-smp')).includes('5 · 0.25 s'));
+  await page.setInputFiles('#smp-file', { name: 'one.wav', mimeType: 'audio/wav', buffer: wav([0.5]) });
+  await page.waitForFunction(() => document.querySelector('#status').textContent.includes('one.wav'));
+  check('a sound file too short for a sample is refused and the sample kept', (await status()).includes('too short') && (await ev(() => window.msxtrack.app.song.sampleLength(5))) === L5, await status());
+  await page.setInputFiles('#smp-file', { name: 'quiet.wav', mimeType: 'audio/wav', buffer: wav(new Array(8000).fill(0)) });
+  await page.waitForFunction(() => document.querySelector('#status').textContent.includes('quiet.wav'));
+  check('a silent sound file is refused', (await status()).includes('silent') && (await ev(() => window.msxtrack.app.song.sampleLength(5))) === L5, await status());
+  await page.setInputFiles('#smp-file', { name: 'tiny.wav', mimeType: 'audio/wav', buffer: wav(Array.from({ length: 50 }, (_, i) => Math.sin(i))) });
+  await page.waitForFunction(() => window.msxtrack.app.song.sampleLength(5) !== 1917 && window.msxtrack.app.song.sampleLength(5) < 100);
+  check('a very short sample shows its length in ms, not 0.00 s', /5 · \d+ ms/.test(await page.textContent('#ins-smp')));
+  await page.selectOption('#ins-smp', '0');
+
+  // ---- keyboard ----
+  await page.click('#grid .prow[data-row="0"] .cell[data-ch="2"] .f[data-col="0"]');
+  await page.keyboard.press('Tab');
+  check('Tab from the last voice leaves the tracker grid', (await ev(() => document.activeElement.id)) !== 'grid');
+  await page.click('#grid .prow[data-row="4"] .cell[data-ch="0"] .f[data-col="0"]');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.msxtrack.app.playing);
+  check('Enter in the tracker plays', true);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => !window.msxtrack.app.playing);
+  check('Enter again stops', true);
+  await page.click('#tab-playlist').catch(() => {});
+  const blocks = await page.$$('.pl-block[tabindex="0"]');
+  check('playlist blocks can get the keyboard focus', blocks.length > 0);
+
+  // ---- export dialog ----
+  await page.click('#btn-export');
+  await page.check('input[name=fmt][value=wav]');
+  check('WAV export: no MP3 quality field', await page.isHidden('#exp-rate'));
+  await page.check('input[name=fmt][value=mp3]');
+  check('MP3 export: the quality field', await page.isVisible('#exp-rate'));
+  await page.keyboard.press('Escape');
+
+  // ---- the piano roll moves the second effect column with its note ----
+  const P = await ev(() => window.msxtrack.app.pat);
+  await ev((p) => {
+    const s = window.msxtrack.app.song;
+    for (let r = 0; r < s.patlen; r++) s.setCell(p, r, 0, { note: 0, ins: 0, vol: null, fx: null, param: 0, fx2: null, param2: 0 });
+    s.setCell(p, 8, 0, { note: 49, ins: 1, vol: null, fx: 4, param: 0x46, fx2: 10, param2: 1 });
+    s.setCell(p, 10, 0, { note: 97, ins: 0, vol: null, fx: null, param: 0 });
+    window.msxtrack.app.rollVoice = 0;
+  }, P);
+  await page.click('#tab-roll');
+  await page.click('#pr-grid', { position: { x: 5, y: 5 } }).catch(() => {});
+  await page.focus('#pr-grid');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('ArrowRight');
+  const moved = await ev((p) => { const s = window.msxtrack.app.song; return [s.getCell(p, 9, 0), s.getFx2(p, 8, 0)]; }, P);
+  check('a moved note takes its second effect with it', moved[0].note === 49 && moved[0].fx2 === 10 && moved[0].param2 === 1 && moved[1].fx === null, JSON.stringify(moved));
+  await page.keyboard.press('Control+c');
+  await ev(() => { window.msxtrack.app.rollVoice = 1; });
+  await page.click('#tab-tracker'); await page.click('#tab-roll');
+  await page.focus('#pr-grid');
+  await page.keyboard.press('Control+v');
+  const pasted = await ev((p) => { const s = window.msxtrack.app.song; for (let r = 0; r < s.patlen; r++) { const c = s.getCell(p, r, 1); if (c.note === 49) return c; } return null; }, P);
+  check('a pasted note keeps its second effect', pasted && pasted.fx2 === 10, JSON.stringify(pasted));
+
+  check('no page errors', errors.length === 0, errors.join(' | '));
+  await browser.close();
+  console.log(`RESULT fails=${fails}`);
+  process.exit(fails ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

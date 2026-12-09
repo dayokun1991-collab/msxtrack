@@ -120,15 +120,20 @@ export class Song {
       vol: flags & 0x80 ? d[o + 1] & 15 : null,
       fx: flags & 0x40 ? flags & 15 : null,
       param: d[o + 3],
+      // the second effect column goes with the cell when it is moved or copied
+      ...(ch < 3 ? { fx2: this.getFx2(pat, row, ch).fx, param2: this.getFx2(pat, row, ch).param } : {}),
     };
   }
 
+  // a cell with fx2 also sets the second effect column (null clears it);
+  // without fx2 that column is left as it is
   setCell(pat, row, ch, c) {
     const o = this.cellOffset(pat, row, ch), d = this.data;
     d[o] = c.note;
     d[o + 1] = ((c.ins & 15) << 4) | (c.vol ?? 0);
     d[o + 2] = (c.vol != null ? 0x80 : 0) | (c.fx != null ? 0x40 | c.fx : 0);
     d[o + 3] = c.fx != null ? c.param : 0;
+    if ('fx2' in c) this.setFx2(pat, row, ch, c.fx2 ?? null, c.param2 ?? 0);
   }
 
   patternEmpty(p) {
@@ -348,11 +353,20 @@ export function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v | 0)); }
 
 function readText(d, off, n) {
   let s = '';
-  for (let i = 0; i < n; i++) s += String.fromCharCode(d[off + i] || 32);
+  for (let i = 0; i < n; i++) { const c = d[off + i]; s += String.fromCharCode(c >= 32 && c < 127 ? c : 32); }
   return s.replace(/\s+$/, '');
 }
 
+// names are MSX ASCII: accented letters lose their accents (É -> E),
+// a few become two letters, anything else becomes '?'
+const TRANSLIT = { 'ß': 'SS', 'Æ': 'AE', 'æ': 'ae', 'Œ': 'OE', 'œ': 'oe', 'Ø': 'O', 'ø': 'o', 'Ł': 'L', 'ł': 'l', 'Đ': 'D', 'đ': 'd', 'Þ': 'TH', 'þ': 'th' };
+export function asciiName(s) {
+  return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\x20-\x7e]/gu, (c) => TRANSLIT[c] ?? '?');
+}
+
 function writeText(d, off, n, s) {
+  s = asciiName(s);
   for (let i = 0; i < n; i++) {
     const c = i < s.length ? s.charCodeAt(i) : 32;
     d[off + i] = c >= 32 && c < 127 ? c : 32;

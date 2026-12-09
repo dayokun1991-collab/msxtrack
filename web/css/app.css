@@ -24,6 +24,7 @@ input, select { background: #22272c; border: 1px solid var(--edge); border-radiu
 input[type=number] { width: 4.5em; }
 #song-name, #ins-name { text-transform: uppercase; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+[hidden] { display: none !important; }   /* also over display:flex rules like .field */
 .note { color: var(--muted); font-size: 12px; margin: 4px 0; }
 .field { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: var(--muted); }
 .field input { width: 100%; }

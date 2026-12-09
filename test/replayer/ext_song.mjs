@@ -29,6 +29,14 @@ export function extSong() {
       s.setFx2(p, r, k % 3, f, prm);
     }
   }
+  // two running effects at once: vibrato + volume slide, arpeggio + vibrato,
+  // a delayed note that keeps its row's second effect, portamento from col 2
+  const p0 = s.order(0);
+  s.setCell(p0, 1, 0, { note: 49, ins: 1, vol: null, fx: 4, param: 0x46 }); s.setFx2(p0, 1, 0, 10, 0x01);
+  s.setCell(p0, 4, 1, { note: 52, ins: 1, vol: null, fx: 0, param: 0x37 }); s.setFx2(p0, 4, 1, 4, 0x24);
+  s.setCell(p0, 7, 2, { note: 44, ins: 1, vol: null, fx: 9, param: 2 }); s.setFx2(p0, 7, 2, 4, 0x34);
+  s.setCell(p0, 10, 0, { note: 0, ins: 0, vol: null, fx: null, param: 0 }); s.setFx2(p0, 10, 0, 3, 0x20);
+  s.setCell(p0, 11, 0, { note: 61, ins: 0, vol: null, fx: 4, param: 0x23 }); s.setFx2(p0, 11, 0, null, 0);
   // late in the song a speed change turns the groove off
   s.setFx2([...used][2], 20, 1, 15, 5);
   return s;

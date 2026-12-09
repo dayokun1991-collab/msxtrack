@@ -18,10 +18,17 @@ export class Synth {
     this.sinceFrame = 0;        // output samples since the frame started
     this.wrapped = false;       // the song has gone round to its loop point
     this.onFrame = null;
-    const e = this.engine, setOrd = e.setOrd.bind(e);
-    e.setOrd = (pos) => {        // notice the end of the song
-      if (e.playing === 1 && (pos >= e.data[S_LEN] || pos <= e.ordpos)) this.wrapped = true;
+    // notice the end of the song: the player picks the next position while
+    // it reads the last row, so the wrap is when the row after that starts
+    const e = this.engine, setOrd = e.setOrd.bind(e), processRow = e.processRow.bind(e);
+    let pending = false;
+    e.setOrd = (pos) => {
+      if (e.playing === 1 && (pos >= e.data[S_LEN] || pos <= e.ordpos)) pending = true;
       setOrd(pos);
+    };
+    e.processRow = () => {
+      if (pending) { pending = false; this.wrapped = true; }
+      processRow();
     };
   }
 

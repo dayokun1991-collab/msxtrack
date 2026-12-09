@@ -9,7 +9,7 @@ import { openMidiImport, setMidiVoice, midiMessage } from './views/midi.js';
 import './views/sfx.js';
 import {
   app, $, hex, audio, registerView, renderAll, emit, edit, undoRedo, togglePlay, stop, play, jam, jamOff,
-  loadSong, fetchSong, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor, isSccIns,
+  loadSong, fetchSong, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor, isSccIns, setVal,
 } from './core.js';
 import './views/browser.js';
 import './views/playlist.js';
@@ -42,7 +42,7 @@ function setRec(on) {
   updateHint();
   showStatus(on ? 'Recording: typing in the tracker writes notes' : 'Jam: keys only play notes');
 }
-$('btn-rec').onclick = () => setRec(!app.rec);
+$('btn-rec').onclick = () => { setRec(!app.rec); if (app.view === 'tracker') grid.focus(); };   // typing goes on into the tracker
 $('btn-follow').onclick = () => {
   app.follow = !app.follow;
   $('btn-follow').classList.toggle('on', app.follow);
@@ -81,7 +81,7 @@ function renderTransport() {
   sel.innerHTML = h;
   sel.value = app.pat;
   sel.style.borderColor = patColor(app.pat, 55);
-  if (document.activeElement !== $('bpm')) $('bpm').value = bpm();
+  setVal('bpm', bpm());
   updateLcd();
   const v = app.view;
   $('ed-title').textContent = v === 'roll' ? `Pattern ${hex(app.pat)} · voice ${'ABCDEFGH'[app.rollVoice]}` : `Pattern ${hex(app.pat)}`;

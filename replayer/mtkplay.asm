@@ -42,68 +42,117 @@
 ;    (3/4 of a frame) to write it.
 ; ===========================================================================
 
+mtk_C_NOTE      equ 0           ; base note 1..96
+mtk_C_INS       equ 1           ; instrument number
+mtk_C_INSL      equ 2           ; instrument pointer
+mtk_C_INSH      equ 3
+mtk_C_STEP      equ 4           ; instrument sequence step
+mtk_C_STICK     equ 5           ; tick counter within step
+mtk_C_ACTIVE    equ 6
+mtk_C_VOL       equ 7           ; channel volume 0..15
+mtk_C_SWPL      equ 8           ; instrument pitch sweep accumulator
+mtk_C_SWPH      equ 9
+mtk_C_SLDL      equ 10          ; effect pitch slide accumulator
+mtk_C_SLDH      equ 11
+mtk_C_FX        equ 12          ; running effect (FF none)
+mtk_C_FXP       equ 13
+mtk_C_ARPC      equ 14
+mtk_C_VIBP      equ 15
+mtk_C_CUT       equ 16
+mtk_C_DLY       equ 17
+mtk_C_DNOTE     equ 18
+mtk_C_DIV       equ 19
+mtk_C_DFL       equ 20
+mtk_C_DET       equ 21
+mtk_C_NOVR      equ 22
+mtk_C_MUTE      equ 23
+mtk_C_OPL       equ 24          ; output: tone period
+mtk_C_OPH       equ 25
+mtk_C_OVOL      equ 26          ; output: volume (16 = hardware envelope)
+mtk_C_OMIX      equ 27          ; output: bit0 tone, bit1 noise
+mtk_C_ONOI      equ 28          ; output: noise period
+mtk_C_OENV      equ 29
+mtk_C_PSPD      equ 30          ; tone portamento speed
+mtk_C_VIBPAR    equ 31          ; vibrato speed/depth
+mtk_C_FX2       equ 32          ; second running effect (FF none), from the
+mtk_C_FXP2      equ 33          ;   second effect column: runs next to C_FX
+mtk_CHSIZE      equ 34
+mtk_I_LEN       equ 0
+mtk_I_LOOP      equ 1           ; FF = no loop (hold last step)
+mtk_I_SPEED     equ 2
+mtk_I_SHAPE     equ 3
+mtk_I_EMODE     equ 4           ; 0 fixed period, 1-4 follow note
+mtk_I_EPERL     equ 5
+mtk_I_EPERH     equ 6
+mtk_I_NEXT      equ 7           ; 1-15: then continue with this instrument
+mtk_I_NAME      equ 8
+mtk_I_STEPS     equ 16
+mtk_STEPSZ      equ 5           ; vol, arp, sweep, noise, flags(T=1 N=2 E=4 F=8)
+mtk_FX2ROW      equ 6           ; second effect column: 3 x (command|40h, param)
 ; ---------------------------------------------------------------------------
 ; RAM used by the replayer (MTK_RAM must be defined before including)
 ; ---------------------------------------------------------------------------
 mtk_CHAN0       equ MTK_RAM
-mtk_CHAN1       equ MTK_RAM+32
-mtk_CHAN2       equ MTK_RAM+64
-mtk_SFXCH       equ MTK_RAM+96
-mtk_PSGREG      equ MTK_RAM+128         ; 14 bytes
-mtk_PL_PLAYING  equ MTK_RAM+142
-mtk_PL_TICK     equ MTK_RAM+143
-mtk_PL_SPEED    equ MTK_RAM+144
-mtk_PL_ORDPOS   equ MTK_RAM+145
-mtk_PL_ROW      equ MTK_RAM+146
-mtk_PL_PATPTR   equ MTK_RAM+147         ; 2 bytes
-mtk_PL_JUMP     equ MTK_RAM+149
-mtk_PL_BREAK    equ MTK_RAM+150
-mtk_PL_FIRST    equ MTK_RAM+151
-mtk_PL_ENVTRIG  equ MTK_RAM+152
-mtk_PL_ENVMAN   equ MTK_RAM+153
-mtk_PL_ROWFLAG  equ MTK_RAM+154
-mtk_PL_DISPROW  equ MTK_RAM+155
-mtk_PL_DISPORD  equ MTK_RAM+156
-mtk_PU_BIT      equ MTK_RAM+157
-mtk_SNG_SPEED   equ MTK_RAM+158         ; these four stay in file order
-mtk_SNG_PATLEN  equ MTK_RAM+159
-mtk_SNG_LEN     equ MTK_RAM+160
-mtk_SNG_LOOP    equ MTK_RAM+161
-mtk_PL_ORDERS   equ MTK_RAM+162         ; 2 bytes
-mtk_PL_INSTR    equ MTK_RAM+164         ; 2 bytes
-mtk_PATBASE     equ MTK_RAM+166         ; 2 bytes
-mtk_NUMPAT      equ MTK_RAM+168
-mtk_SFX_ON      equ MTK_RAM+169
-mtk_SFX_CHAN    equ MTK_RAM+170
-mtk_SFX_TIME    equ MTK_RAM+171         ; 2 bytes, 0 = until stopped
-mtk_SFX_INSTR   equ MTK_RAM+173         ; 2 bytes
-mtk_PL_GRVPOS   equ MTK_RAM+175
-mtk_PL_GRVOFF   equ MTK_RAM+176
-mtk_EXT_PTRS    equ MTK_RAM+177         ; extension data in the song (0 = none):
-mtk_PL_FX2BASE  equ MTK_RAM+177         ;   second effect columns
-mtk_SCC_INSTR   equ MTK_RAM+179         ;   SCC instruments
-mtk_SCC_WAVES   equ MTK_RAM+181         ;   SCC waveforms
-mtk_SCC_PATS    equ MTK_RAM+183         ;   SCC patterns
-mtk_SMP_TAB     equ MTK_RAM+185         ;   sample drums
-mtk_PL_FX2PTR   equ MTK_RAM+187         ; 2 bytes
-mtk_SNG_GROOVE  equ MTK_RAM+189         ; 9 bytes, copied from the song
-mtk_SMP_ON      equ MTK_RAM+198         ; a sample drum is playing
-mtk_SMP_CH      equ MTK_RAM+199
-mtk_SMP_PTR     equ MTK_RAM+200         ; 2 bytes
-mtk_SMP_LEFT    equ MTK_RAM+202         ; 2 bytes (bytes = 2 samples each)
-mtk_SMP_LEVEL   equ MTK_RAM+204
-mtk_SCC_SLOT    equ MTK_RAM+205         ; slot of the SCC (FF = none)
-mtk_SCC_HOME    equ MTK_RAM+206         ; page 2 slot to switch back to
-mtk_PL_CURPAT   equ MTK_RAM+207
-mtk_SCC_REGS    equ MTK_RAM+208         ; 16: periods 5x2, volumes 5, enable
-mtk_SCC_WLAST   equ MTK_RAM+224         ; 4: waveform last sent to voices 1-4
-mtk_SCC_WDIRTY  equ MTK_RAM+228         ; bits 0-3: send these waveforms
-mtk_SCC_WBUF    equ MTK_RAM+229         ; 4 x 32: the waveforms to send
-mtk_SCC_CH      equ MTK_RAM+357         ; 5 channels x 32 (like CHAN0-2)
-mtk_SCC_TMP     equ MTK_RAM+517
-mtk_SCC_HOLD    equ MTK_RAM+518         ; 2: PL_INSTR while the SCC voices run
-mtk_SCC_CODE    equ MTK_RAM+520         ; the code that switches page 2 runs here
-MTK_RAMSIZE     equ 520+mtk_scc_code_end-mtk_scc_code
+mtk_RAMV        equ MTK_RAM+4*mtk_CHSIZE-128    ; after the 4 channels
+mtk_RAMW        equ mtk_RAMV+5*mtk_CHSIZE-160   ; after the SCC channels
+mtk_CHAN1       equ MTK_RAM+1*mtk_CHSIZE
+mtk_CHAN2       equ MTK_RAM+2*mtk_CHSIZE
+mtk_SFXCH       equ MTK_RAM+3*mtk_CHSIZE
+mtk_PSGREG      equ mtk_RAMV+128         ; 14 bytes
+mtk_PL_PLAYING  equ mtk_RAMV+142
+mtk_PL_TICK     equ mtk_RAMV+143
+mtk_PL_SPEED    equ mtk_RAMV+144
+mtk_PL_ORDPOS   equ mtk_RAMV+145
+mtk_PL_ROW      equ mtk_RAMV+146
+mtk_PL_PATPTR   equ mtk_RAMV+147         ; 2 bytes
+mtk_PL_JUMP     equ mtk_RAMV+149
+mtk_PL_BREAK    equ mtk_RAMV+150
+mtk_PL_FIRST    equ mtk_RAMV+151
+mtk_PL_ENVTRIG  equ mtk_RAMV+152
+mtk_PL_ENVMAN   equ mtk_RAMV+153
+mtk_PL_ROWFLAG  equ mtk_RAMV+154
+mtk_PL_DISPROW  equ mtk_RAMV+155
+mtk_PL_DISPORD  equ mtk_RAMV+156
+mtk_PU_BIT      equ mtk_RAMV+157
+mtk_SNG_SPEED   equ mtk_RAMV+158         ; these four stay in file order
+mtk_SNG_PATLEN  equ mtk_RAMV+159
+mtk_SNG_LEN     equ mtk_RAMV+160
+mtk_SNG_LOOP    equ mtk_RAMV+161
+mtk_PL_ORDERS   equ mtk_RAMV+162         ; 2 bytes
+mtk_PL_INSTR    equ mtk_RAMV+164         ; 2 bytes
+mtk_PATBASE     equ mtk_RAMV+166         ; 2 bytes
+mtk_NUMPAT      equ mtk_RAMV+168
+mtk_SFX_ON      equ mtk_RAMV+169
+mtk_SFX_CHAN    equ mtk_RAMV+170
+mtk_SFX_TIME    equ mtk_RAMV+171         ; 2 bytes, 0 = until stopped
+mtk_SFX_INSTR   equ mtk_RAMV+173         ; 2 bytes
+mtk_PL_GRVPOS   equ mtk_RAMV+175
+mtk_PL_GRVOFF   equ mtk_RAMV+176
+mtk_EXT_PTRS    equ mtk_RAMV+177         ; extension data in the song (0 = none):
+mtk_PL_FX2BASE  equ mtk_RAMV+177         ;   second effect columns
+mtk_SCC_INSTR   equ mtk_RAMV+179         ;   SCC instruments
+mtk_SCC_WAVES   equ mtk_RAMV+181         ;   SCC waveforms
+mtk_SCC_PATS    equ mtk_RAMV+183         ;   SCC patterns
+mtk_SMP_TAB     equ mtk_RAMV+185         ;   sample drums
+mtk_PL_FX2PTR   equ mtk_RAMV+187         ; 2 bytes
+mtk_SNG_GROOVE  equ mtk_RAMV+189         ; 9 bytes, copied from the song
+mtk_SMP_ON      equ mtk_RAMV+198         ; a sample drum is playing
+mtk_SMP_CH      equ mtk_RAMV+199
+mtk_SMP_PTR     equ mtk_RAMV+200         ; 2 bytes
+mtk_SMP_LEFT    equ mtk_RAMV+202         ; 2 bytes (bytes = 2 samples each)
+mtk_SMP_LEVEL   equ mtk_RAMV+204
+mtk_SCC_SLOT    equ mtk_RAMV+205         ; slot of the SCC (FF = none)
+mtk_SCC_HOME    equ mtk_RAMV+206         ; page 2 slot to switch back to
+mtk_PL_CURPAT   equ mtk_RAMV+207
+mtk_SCC_REGS    equ mtk_RAMV+208         ; 16: periods 5x2, volumes 5, enable
+mtk_SCC_WLAST   equ mtk_RAMV+224         ; 4: waveform last sent to voices 1-4
+mtk_SCC_WDIRTY  equ mtk_RAMV+228         ; bits 0-3: send these waveforms
+mtk_SCC_WBUF    equ mtk_RAMV+229         ; 4 x 32: the waveforms to send
+mtk_SCC_CH      equ mtk_RAMV+357         ; 5 channels (like CHAN0-2)
+mtk_SCC_TMP     equ mtk_RAMW+517
+mtk_SCC_HOLD    equ mtk_RAMW+518         ; 2: PL_INSTR while the SCC voices run
+mtk_SCC_CODE    equ mtk_RAMW+520         ; the code that switches page 2 runs here
+MTK_RAMSIZE     equ mtk_SCC_CODE-MTK_RAM+mtk_scc_code_end-mtk_scc_code
 MTK_ENASLT          equ 0024h
 MTK_EXPTBL          equ 0FCC1h
 MTK_SLTTBL          equ 0FCC5h
@@ -342,7 +391,7 @@ mtk_xr_ch:
         push ix
         pop hl
         ld c,(ix+mtk_C_MUTE)
-        ld b,32
+        ld b,mtk_CHSIZE
 mtk_xr_clr:
         ld (hl),0
         inc hl
@@ -350,6 +399,7 @@ mtk_xr_clr:
         ld (ix+mtk_C_MUTE),c
         ld (ix+mtk_C_VOL),15
         ld (ix+mtk_C_FX),0FFh
+        ld (ix+mtk_C_FX2),0FFh
         ld (ix+mtk_C_CUT),0FFh
         ld (ix+mtk_C_NOVR),0FFh
         ld (ix+mtk_C_OPL),1
@@ -357,7 +407,7 @@ mtk_xr_clr:
         ld a,1
         call mtk_set_instr
         call mtk_psg_ins
-        ld de,32
+        ld de,mtk_CHSIZE
         add ix,de
         pop bc
         djnz mtk_xr_ch
@@ -420,7 +470,7 @@ mtk_ext_row:
 mtk_er_ch:
         push bc
         call mtk_process_cell
-        ld de,32
+        ld de,mtk_CHSIZE
         add ix,de
         pop bc
         djnz mtk_er_ch
@@ -497,7 +547,7 @@ mtk_et_v:
         ld a,(mtk_SCC_TMP)      ; voices 1-4 have their own waveform
         cp 4
         call c,mtk_scc_wave
-        ld de,32
+        ld de,mtk_CHSIZE
         add ix,de
         ld a,(mtk_SCC_TMP)
         inc a
@@ -682,15 +732,15 @@ mtk_sfx_tick:
         ld ix,mtk_SFXCH
         call mtk_chan_tick
         ld a,(mtk_SFX_CHAN)     ; the effect replaces the music on its channel
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld de,mtk_CHAN0+mtk_C_OPL
+        ld hl,mtk_CHAN0+mtk_C_OPL
+        ld de,mtk_CHSIZE
+        or a
+        jr z,mtk_st_ch
+mtk_st_ch1:
         add hl,de
+        dec a
+        jr nz,mtk_st_ch1
+mtk_st_ch:
         ex de,hl
         ld hl,mtk_SFXCH+mtk_C_OPL
         ld bc,5                 ; period, volume, mixer, noise
@@ -717,7 +767,7 @@ mtk_smp_ix:                     ; IX = the sample's channel
         ld a,(mtk_SMP_CH)
         or a
         ret z
-        ld de,32                ; (keeps B)
+        ld de,mtk_CHSIZE        ; (keeps B)
 mtk_smp_ix1:
         add ix,de
         dec a
@@ -838,7 +888,7 @@ mtk_sfx:
         add hl,de
         push hl
         ld hl,mtk_SFXCH         ; fresh channel state
-        ld b,32
+        ld b,mtk_CHSIZE
 mtk_sx_clr:
         ld (hl),0
         inc hl
@@ -846,6 +896,7 @@ mtk_sx_clr:
         ld ix,mtk_SFXCH
         ld (ix+mtk_C_VOL),15
         ld (ix+mtk_C_FX),0FFh
+        ld (ix+mtk_C_FX2),0FFh
         ld (ix+mtk_C_CUT),0FFh
         ld (ix+mtk_C_NOVR),0FFh
         pop hl
@@ -930,54 +981,9 @@ mtk_gp_ok:
 ; ===========================================================================
 
 ; ---- channel structure (IX relative) ----
-mtk_C_NOTE      equ 0           ; base note 1..96
-mtk_C_INS       equ 1           ; instrument number
-mtk_C_INSL      equ 2           ; instrument pointer
-mtk_C_INSH      equ 3
-mtk_C_STEP      equ 4           ; instrument sequence step
-mtk_C_STICK     equ 5           ; tick counter within step
-mtk_C_ACTIVE    equ 6
-mtk_C_VOL       equ 7           ; channel volume 0..15
-mtk_C_SWPL      equ 8           ; instrument pitch sweep accumulator
-mtk_C_SWPH      equ 9
-mtk_C_SLDL      equ 10          ; effect pitch slide accumulator
-mtk_C_SLDH      equ 11
-mtk_C_FX        equ 12          ; running effect (FF none)
-mtk_C_FXP       equ 13
-mtk_C_ARPC      equ 14
-mtk_C_VIBP      equ 15
-mtk_C_CUT       equ 16
-mtk_C_DLY       equ 17
-mtk_C_DNOTE     equ 18
-mtk_C_DIV       equ 19
-mtk_C_DFL       equ 20
-mtk_C_DET       equ 21
-mtk_C_NOVR      equ 22
-mtk_C_MUTE      equ 23
-mtk_C_OPL       equ 24          ; output: tone period
-mtk_C_OPH       equ 25
-mtk_C_OVOL      equ 26          ; output: volume (16 = hardware envelope)
-mtk_C_OMIX      equ 27          ; output: bit0 tone, bit1 noise
-mtk_C_ONOI      equ 28          ; output: noise period
-mtk_C_OENV      equ 29
-mtk_C_PSPD      equ 30          ; tone portamento speed
-mtk_C_VIBPAR    equ 31          ; vibrato speed/depth
-mtk_CHSIZE      equ 32
 
 ; ---- instrument structure ----
-mtk_I_LEN       equ 0
-mtk_I_LOOP      equ 1           ; FF = no loop (hold last step)
-mtk_I_SPEED     equ 2
-mtk_I_SHAPE     equ 3
-mtk_I_EMODE     equ 4           ; 0 fixed period, 1-4 follow note
-mtk_I_EPERL     equ 5
-mtk_I_EPERH     equ 6
-mtk_I_NEXT      equ 7           ; 1-15: then continue with this instrument
-mtk_I_NAME      equ 8
-mtk_I_STEPS     equ 16
-mtk_STEPSZ      equ 5           ; vol, arp, sweep, noise, flags(T=1 N=2 E=4 F=8)
                             ; F: the sweep byte is a fixed pitch offset
-mtk_FX2ROW      equ 6           ; second effect column: 3 x (command|40h, param)
 
 ; One frame of the sequencer and instruments (no PSG output yet)
 mtk_player_tick:
@@ -1141,8 +1147,24 @@ mtk_fx2_cell:
         bit 6,b
         ret z
         push hl
+        call mtk_fx_swap            ; its running effects go in the second slot
         call mtk_apply_fx
+        call mtk_fx_swap
         pop hl
+        ret
+
+; swap the two running-effect slots (keeps BC, DE, HL)
+mtk_fx_swap:
+        push bc
+        ld a,(ix+mtk_C_FX)
+        ld b,(ix+mtk_C_FX2)
+        ld (ix+mtk_C_FX2),a
+        ld (ix+mtk_C_FX),b
+        ld a,(ix+mtk_C_FXP)
+        ld b,(ix+mtk_C_FXP2)
+        ld (ix+mtk_C_FXP2),a
+        ld (ix+mtk_C_FXP),b
+        pop bc
         ret
 
 ; ticks for the next row: the song's groove if it has one, else the speed
@@ -1201,6 +1223,13 @@ mtk_process_cell:
         push hl
         ld (ix+mtk_C_CUT),0FFh
         ld (ix+mtk_C_DLY),0
+        ld a,d                  ; a new note also ends the second running
+        or a                    ; effect (here, so that a delayed note keeps
+        jr z,mtk_pc_keep2           ; the one its row's second column starts)
+        cp mtk_NOTE_OFF
+        jr z,mtk_pc_keep2
+        ld (ix+mtk_C_FX2),0FFh
+mtk_pc_keep2:
         bit 6,b
         jr z,mtk_pc_now
         ld a,b
@@ -1259,7 +1288,11 @@ mtk_ac_fx:  bit 6,b
 mtk_ac_note:
         ld a,(ix+mtk_C_FX)
         cp 3
+        jr z,mtk_ac_porta
+        ld a,(ix+mtk_C_FX2)
+        cp 3
         jr nz,mtk_trigger_note
+mtk_ac_porta:
         ld a,(ix+mtk_C_ACTIVE)
         or a
         jr z,mtk_trigger_note
@@ -1639,113 +1672,11 @@ mtk_ct_noi: ld (ix+mtk_C_ONOI),c
         ld (ix+mtk_C_OVOL),16
         ld (ix+mtk_C_OENV),1
 mtk_ct_noenv:
-        ; ---- running effects ----
-        ld a,(ix+mtk_C_FX)
-        cp 0FFh
-        jp z,mtk_ct_fxdone
-        or a
-        jr nz,mtk_ct_fx1
-        ld c,(ix+mtk_C_ARPC)        ; 0xy arpeggio
-        ld a,c
-        inc a
-        cp 3
-        jr c,mtk_ct_arp1
-        xor a
-mtk_ct_arp1:
-        ld (ix+mtk_C_ARPC),a
-        ld a,c
-        or a
-        jp z,mtk_ct_fxdone
-        ld a,(ix+mtk_C_FXP)
-        dec c
-        jr nz,mtk_ct_arpy
-        rrca
-        rrca
-        rrca
-        rrca
-mtk_ct_arpy:
-        and 0Fh
-        add a,b
-        ld b,a
-        jp mtk_ct_fxdone
-mtk_ct_fx1: ld c,a
-        ld a,(mtk_PL_FIRST)
-        or a
-        jp nz,mtk_ct_fxdone
-        ld a,c
-        cp 1
-        jr nz,mtk_ct_fx2
-        ld e,(ix+mtk_C_FXP)         ; 1xx slide up
-        ld d,0
-        ld l,(ix+mtk_C_SLDL)
-        ld h,(ix+mtk_C_SLDH)
-        or a
-        sbc hl,de
-        jr mtk_ct_sldst
-mtk_ct_fx2: cp 2
-        jr nz,mtk_ct_fx3
-        ld e,(ix+mtk_C_FXP)         ; 2xx slide down
-        ld d,0
-        ld l,(ix+mtk_C_SLDL)
-        ld h,(ix+mtk_C_SLDH)
-        add hl,de
-mtk_ct_sldst:
-        call mtk_clamp_pitch
-mtk_ct_sldst2:
-        ld (ix+mtk_C_SLDL),l
-        ld (ix+mtk_C_SLDH),h
-        jr mtk_ct_fxdone
-mtk_ct_fx3: cp 3
-        jr nz,mtk_ct_fx4
-        ld l,(ix+mtk_C_SLDL)        ; 3xx tone portamento
-        ld h,(ix+mtk_C_SLDH)
-        ld e,(ix+mtk_C_PSPD)
-        ld d,0
-        bit 7,h
-        jr nz,mtk_ct_pneg
-        or a
-        sbc hl,de
-        jr nc,mtk_ct_sldst2
-        ld hl,0
-        jr mtk_ct_sldst2
-mtk_ct_pneg:
-        add hl,de
-        jr nc,mtk_ct_sldst2
-        ld hl,0
-        jr mtk_ct_sldst2
-mtk_ct_fx4: cp 4
-        jr nz,mtk_ct_fxa
-        ld a,(ix+mtk_C_VIBPAR)      ; 4xy vibrato
-        rrca
-        rrca
-        rrca
-        rrca
-        and 0Fh
-        add a,(ix+mtk_C_VIBP)
-        ld (ix+mtk_C_VIBP),a
-        jr mtk_ct_fxdone
-mtk_ct_fxa: cp 0Ah
-        jr nz,mtk_ct_fxdone
-        ld a,(ix+mtk_C_FXP)         ; Axy volume slide
-        ld c,a
-        and 0F0h
-        jr z,mtk_ct_vdown
-        rrca
-        rrca
-        rrca
-        rrca
-        add a,(ix+mtk_C_VOL)
-        cp 16
-        jr c,mtk_ct_vset
-        ld a,15
-        jr mtk_ct_vset
-mtk_ct_vdown:
-        ld a,(ix+mtk_C_VOL)
-        sub c
-        jr nc,mtk_ct_vset
-        xor a
-mtk_ct_vset:
-        ld (ix+mtk_C_VOL),a
+        ; ---- running effects: both slots (B = arpeggio, kept) ----
+        call mtk_ct_runfx
+        call mtk_fx_swap
+        call mtk_ct_runfx
+        call mtk_fx_swap
 mtk_ct_fxdone:
         ; ---- pitch: note + arpeggio, clamped to 1..96 ----
         ld e,b
@@ -1786,8 +1717,11 @@ mtk_ct_nok: call mtk_note_period
         add hl,de
         ld a,(ix+mtk_C_FX)
         cp 4
+        jr z,mtk_ct_vib
+        ld a,(ix+mtk_C_FX2)
+        cp 4
         jr nz,mtk_ct_novib
-        call mtk_vib_offset
+mtk_ct_vib: call mtk_vib_offset
         add hl,de
 mtk_ct_novib:
         bit 7,h
@@ -1877,6 +1811,116 @@ mtk_cp_neg: ld a,h
         cp 0F0h
         ret nc
         ld hl,0F001h
+        ret
+
+; the running effect in C_FX/C_FXP for one frame (B = arpeggio offset)
+mtk_ct_runfx:
+        ld a,(ix+mtk_C_FX)
+        cp 0FFh
+        ret z
+        or a
+        jr nz,mtk_ct_fx1
+        ld c,(ix+mtk_C_ARPC)        ; 0xy arpeggio
+        ld a,c
+        inc a
+        cp 3
+        jr c,mtk_ct_arp1
+        xor a
+mtk_ct_arp1:
+        ld (ix+mtk_C_ARPC),a
+        ld a,c
+        or a
+        ret z
+        ld a,(ix+mtk_C_FXP)
+        dec c
+        jr nz,mtk_ct_arpy
+        rrca
+        rrca
+        rrca
+        rrca
+mtk_ct_arpy:
+        and 0Fh
+        add a,b
+        ld b,a
+        ret
+mtk_ct_fx1: ld c,a
+        ld a,(mtk_PL_FIRST)
+        or a
+        ret nz
+        ld a,c
+        cp 1
+        jr nz,mtk_ct_fx2
+        ld e,(ix+mtk_C_FXP)         ; 1xx slide up
+        ld d,0
+        ld l,(ix+mtk_C_SLDL)
+        ld h,(ix+mtk_C_SLDH)
+        or a
+        sbc hl,de
+        jr mtk_ct_sldst
+mtk_ct_fx2: cp 2
+        jr nz,mtk_ct_fx3
+        ld e,(ix+mtk_C_FXP)         ; 2xx slide down
+        ld d,0
+        ld l,(ix+mtk_C_SLDL)
+        ld h,(ix+mtk_C_SLDH)
+        add hl,de
+mtk_ct_sldst:
+        call mtk_clamp_pitch
+mtk_ct_sldst2:
+        ld (ix+mtk_C_SLDL),l
+        ld (ix+mtk_C_SLDH),h
+        ret
+mtk_ct_fx3: cp 3
+        jr nz,mtk_ct_fx4
+        ld l,(ix+mtk_C_SLDL)        ; 3xx tone portamento
+        ld h,(ix+mtk_C_SLDH)
+        ld e,(ix+mtk_C_PSPD)
+        ld d,0
+        bit 7,h
+        jr nz,mtk_ct_pneg
+        or a
+        sbc hl,de
+        jr nc,mtk_ct_sldst2
+        ld hl,0
+        jr mtk_ct_sldst2
+mtk_ct_pneg:
+        add hl,de
+        jr nc,mtk_ct_sldst2
+        ld hl,0
+        jr mtk_ct_sldst2
+mtk_ct_fx4: cp 4
+        jr nz,mtk_ct_fxa
+        ld a,(ix+mtk_C_VIBPAR)      ; 4xy vibrato
+        rrca
+        rrca
+        rrca
+        rrca
+        and 0Fh
+        add a,(ix+mtk_C_VIBP)
+        ld (ix+mtk_C_VIBP),a
+        ret
+mtk_ct_fxa: cp 0Ah
+        ret nz
+        ld a,(ix+mtk_C_FXP)         ; Axy volume slide
+        ld c,a
+        and 0F0h
+        jr z,mtk_ct_vdown
+        rrca
+        rrca
+        rrca
+        rrca
+        add a,(ix+mtk_C_VOL)
+        cp 16
+        jr c,mtk_ct_vset
+        ld a,15
+        jr mtk_ct_vset
+mtk_ct_vdown:
+        ld a,(ix+mtk_C_VOL)
+        sub c
+        jr nc,mtk_ct_vset
+        xor a
+mtk_ct_vset:
+        ld (ix+mtk_C_VOL),a
         ret
 
 ; vibrato offset for channel IX -> DE (destroys A, BC)
@@ -2046,6 +2090,7 @@ mtk_rc_clr: ld (hl),a
         ld (ix+mtk_C_MUTE),c
         ld (ix+mtk_C_VOL),15
         ld (ix+mtk_C_FX),0FFh
+        ld (ix+mtk_C_FX2),0FFh
         ld (ix+mtk_C_CUT),0FFh
         ld (ix+mtk_C_NOVR),0FFh
         ld (ix+mtk_C_OPL),1

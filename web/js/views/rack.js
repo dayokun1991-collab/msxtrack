@@ -4,7 +4,7 @@
 import { noteName, MAXPAT, clamp } from '../mtk.js';
 import {
   app, $, hex, edit, registerView, renderAll, songChanged, pushUndo, insColor, jam, jamOff,
-  voiceInstruments, saveUI, showStatus, VOICE_NAMES, voiceCount, isSccVoice, isSccIns, insLabel,
+  voiceInstruments, saveUI, showStatus, VOICE_NAMES, voiceCount, isSccVoice, isSccIns, insLabel, esc,
 } from '../core.js';
 import { setIns } from './instrument.js';
 
@@ -26,12 +26,12 @@ function render() {
       const isNote = c.note && c.note < 97;
       const mine = isNote && insOf[ch.voice][r] === ch.ins;
       const cls = mine ? (c.note === ch.note ? ' on' : ' on alt') : isNote ? ' busy' : c.note === 97 ? ' off' : '';
-      const title = mine ? noteName(c.note) : isNote ? `voice ${VOICES[ch.voice]} plays ${s.insName(insOf[ch.voice][r]) || '?'} here` : `step ${r + 1}`;
+      const title = mine ? noteName(c.note) : isNote ? `voice ${VOICES[ch.voice]} plays ${esc(s.insName(insOf[ch.voice][r]) || '?')} here` : `step ${r + 1}`;
       st += `<button class="st g${(r >> 2) & 1}${cls}" data-r="${r}" title="${title}" aria-pressed="${mine}"></button>`;
     }
     h += `<div class="rk-row${ch.ins === app.ins ? ' sel' : ''}" data-i="${i}" style="--c:${insColor(ch.ins)}">
       <select class="rk-voice" aria-label="Voice" title="${isSccVoice(ch.voice) ? 'SCC voice' : 'MSX voice'}">${sameChip(ch.voice).map((v) => `<option value="${v}"${v === ch.voice ? ' selected' : ''}>${VOICES[v]}</option>`).join('')}</select>
-      <button class="rk-name${isSccIns(ch.ins) ? ' scc' : ''}" title="Select ${s.insName(ch.ins)} (channel settings on the right)">${s.insName(ch.ins) || `Ins ${insLabel(ch.ins)}`}</button>
+      <button class="rk-name${isSccIns(ch.ins) ? ' scc' : ''}" title="Select ${esc(s.insName(ch.ins))} (channel settings on the right)">${esc(s.insName(ch.ins) || `Ins ${insLabel(ch.ins)}`)}</button>
       <span class="rk-note"><button class="rk-dn" aria-label="Lower note">−</button><span title="Note for new steps">${noteName(ch.note)}</span><button class="rk-up" aria-label="Higher note">+</button></span>
       <div class="rk-steps" style="--n:${len}">${st}</div>
       <button class="rk-roll" title="Open in the piano roll">♫</button>
@@ -144,6 +144,19 @@ rows.addEventListener('change', (e) => {
   if (!sel) return;
   const ch = app.rack[+sel.closest('.rk-row').dataset.i], to = +sel.value, from = ch.voice;
   if (to === from) return;
+  // notes already on the new voice at the same rows would be replaced: ask
+  let clash = 0;
+  for (let p = 0; p < MAXPAT; p++) {
+    const insOf = voiceInstruments(p, from);
+    for (let r = 0; r < app.song.patlen; r++) {
+      const c = app.song.getCell(p, r, from);
+      if (c.note && c.note < 97 && insOf[r] === ch.ins && app.song.getCell(p, r, to).note) clash++;
+    }
+  }
+  if (clash && !window.confirm(`Voice ${VOICES[to]} already has ${clash} note${clash > 1 ? 's' : ''} on the same rows. Replace ${clash > 1 ? 'them' : 'it'} with ${app.song.insName(ch.ins) || 'this line'}'s notes?`)) {
+    sel.value = from;
+    return;
+  }
   edit(() => {
     for (let p = 0; p < MAXPAT; p++) {
       const insOf = voiceInstruments(p, from);
@@ -151,14 +164,14 @@ rows.addEventListener('change', (e) => {
         const c = app.song.getCell(p, r, from);
         if (c.note && c.note < 97 && insOf[r] === ch.ins) {
           app.song.setCell(p, r, to, { ...c, ins: ch.ins });
-          app.song.setCell(p, r, from, { note: 0, ins: 0, vol: null, fx: null, param: 0 });
+          app.song.setCell(p, r, from, { note: 0, ins: 0, vol: null, fx: null, param: 0, fx2: null, param2: 0 });
         }
       }
     }
     ch.voice = to;
   });
   saveUI();
-  showStatus(`${app.song.insName(ch.ins)} now plays on voice ${VOICES[to]}`);
+  showStatus(`${app.song.insName(ch.ins)} now plays on voice ${VOICES[to]}${clash ? ` (${clash} note${clash > 1 ? 's' : ''} replaced – Ctrl+Z brings them back)` : ''}`);
 });
 
 // Give a rack line another instrument (an instrument dropped on it): its

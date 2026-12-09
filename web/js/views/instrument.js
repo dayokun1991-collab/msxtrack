@@ -3,7 +3,7 @@ import { NSMP, SMPMAX, STEPS, NWAVES, SCCINS, clamp, I_LEN, I_LOOP, I_SPEED, I_S
 import { SHAPES } from '../hints.js';
 import {
   app, $, hex, edit, registerView, renderAll, emit, songChanged, pushUndo, showStatus, setVal, jam, jamOff, insColor, saveUI,
-  isSccIns, insLabel,
+  isSccIns, insLabel, esc,
 } from '../core.js';
 import { WAVES } from '../sccdefaults.js';
 import { renderKnobs } from './insknobs.js';
@@ -158,17 +158,20 @@ $('wave-canvas').addEventListener('pointerdown', (e) => {
 function renderNext() {
   const s = app.song, i = app.ins, sel = $('ins-next'), bank = isSccIns(i) ? SCCINS : 0;
   let h = '<option value="0">nothing (loop or hold)</option>';
-  for (let k = 1; k < 16; k++) h += `<option value="${k}">${hex(k, 1)} ${s.insName(bank + k) || ''}${bank + k === i ? ' (itself)' : ''}</option>`;
+  for (let k = 1; k < 16; k++) h += `<option value="${k}">${hex(k, 1)} ${esc(s.insName(bank + k))}${bank + k === i ? ' (itself)' : ''}</option>`;
   sel.innerHTML = h;
   sel.value = s.insByte(i, I_NEXT) & 15;
   // the whole chain, as the player will follow it (in the same bank)
   const seen = [i & 15];
   let n = s.insByte(i, I_NEXT) & 15, total = s.insByte(i, I_LEN);
   while (n && !seen.includes(n)) { seen.push(n); total += s.insByte(bank + n, I_LEN); n = s.insByte(bank + n, I_NEXT) & 15; }
-  $('ins-chain').textContent = seen.length > 1
+  $('ins-chain').textContent = seen.length > 1 || n
     ? `${seen.map((k) => hex(k, 1)).join(' → ')}${n ? ` → ${hex(n, 1)} …` : ''}: ${total} steps${n ? ', then round again' : ''}`
     : '';
 }
+
+// a sample's length for people: 0.53 s, or 3 ms for very short ones
+const smpSecs = (L) => (L / SMP_RATE >= 0.1 ? `${(L / SMP_RATE).toFixed(2)} s` : `${Math.max(1, Math.round(L / SMP_RATE * 1000))} ms`);
 
 // sample drums: the instrument's shape byte holds the sample number (high nibble)
 function renderSample() {
@@ -176,7 +179,7 @@ function renderSample() {
   let h = '<option value="0">none</option>';
   for (let j = 1; j < NSMP; j++) {
     const L = s.sampleLength(j);
-    h += `<option value="${j}">${j}${L ? ` · ${(L / SMP_RATE).toFixed(2)} s` : ' · empty'}</option>`;
+    h += `<option value="${j}">${j}${L ? ` · ${smpSecs(L)}` : ' · empty'}</option>`;
   }
   sel.innerHTML = h;
   sel.value = k;
@@ -305,8 +308,12 @@ export async function loadSampleFile(buf, name) {
     const a = await ctx.decodeAudioData(buf);
     const mono = new Float32Array(a.length);
     for (let c = 0; c < a.numberOfChannels; c++) { const d = a.getChannelData(c); for (let i = 0; i < d.length; i++) mono[i] += d[i] / a.numberOfChannels; }
-    const x = resample(mono, a.sampleRate), cut = mono.length * SMP_RATE / a.sampleRate > x.length;
-    setSample(toLevels(x), `${name}${cut ? ' (cut to 0.53 s)' : ''}`);
+    const x = resample(mono, a.sampleRate), cut = Math.floor(mono.length * SMP_RATE / a.sampleRate) > SMPMAX;
+    let peak = 0;
+    for (const v of x) peak = Math.max(peak, Math.abs(v));
+    if (x.length < 8) { showStatus(`${name} is too short for a sample drum (the sample is kept as it was)`); return; }
+    if (peak < 1e-3) { showStatus(`${name} is silent (the sample is kept as it was)`); return; }
+    setSample(toLevels(x), `${name}${cut ? ` (cut to ${(SMPMAX / SMP_RATE).toFixed(2)} s)` : ''}`);
   } catch {
     showStatus(`${name}: not a sound file this browser can read`);
   }

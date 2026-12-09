@@ -19,7 +19,7 @@ function render() {
   let h = '';
   for (let i = 0; i < s.length; i++) {
     const p = s.order(i);
-    h += `<div class="pl-block${i === app.ord ? ' sel' : ''}${p === app.pat ? ' edit' : ''}" data-i="${i}" style="left:${i * BW}px;--c:${patColor(p)}" title="Position ${hex(i)}: pattern ${hex(p)}"><span>Pat ${hex(p)}</span><canvas width="${BW - 6}" height="30"></canvas></div>`;
+    h += `<div class="pl-block${i === app.ord ? ' sel' : ''}${p === app.pat ? ' edit' : ''}" data-i="${i}" tabindex="0" role="button" aria-label="Position ${hex(i)}: pattern ${hex(p)}" style="left:${i * BW}px;--c:${patColor(p)}" title="Position ${hex(i)}: pattern ${hex(p)} (Enter edits it, Delete removes it)"><span>Pat ${hex(p)}</span><canvas width="${BW - 6}" height="30"></canvas></div>`;
   }
   for (let i = s.length; i < n; i++) h += `<div class="pl-empty" data-i="${i}" style="left:${i * BW}px" title="Click to add pattern ${hex(app.pat)} here"></div>`;
   lane.innerHTML = h;
@@ -97,9 +97,10 @@ lane.addEventListener('pointerdown', (e) => {
       showStatus('Copied');
     } else if (to !== from) {
       edit(() => {
-        const p = s.order(from);
+        const p = s.order(from), wasLoop = s.loop === from;
         s.deleteOrder(from);
         s.insertOrder(to, p);
+        if (wasLoop) s.loop = to;          // the loop goes with its block
         app.ord = to;
       });
     } else renderAll();
@@ -108,14 +109,31 @@ lane.addEventListener('pointerdown', (e) => {
   window.addEventListener('pointerup', up);
 });
 
+function removeAt(i) {
+  if (app.song.length < 2) { showStatus('A song needs at least one position'); return; }
+  edit(() => { if (app.song.deleteOrder(i) && i < app.ord) app.ord--; });
+  showStatus('Removed from the playlist');
+}
 lane.addEventListener('contextmenu', (e) => {
   const block = e.target.closest('.pl-block');
   if (!block) return;
   e.preventDefault();
-  if (app.song.length < 2) { showStatus('A song needs at least one position'); return; }
+  removeAt(+block.dataset.i);
+});
+// keyboard: Enter edits the block's pattern, Delete removes it
+lane.addEventListener('keydown', (e) => {
+  const block = e.target.closest('.pl-block');
+  if (!block) return;
   const i = +block.dataset.i;
-  edit(() => { if (app.song.deleteOrder(i) && i < app.ord) app.ord--; });
-  showStatus('Removed from the playlist');
+  if (e.key === 'Enter') {
+    e.preventDefault(); e.stopPropagation();
+    app.ord = i; app.pat = app.song.order(i); renderAll();
+    lane.querySelector(`.pl-block[data-i="${i}"]`)?.focus();
+  } else if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault(); e.stopPropagation();
+    removeAt(i);
+    lane.querySelector(`.pl-block[data-i="${Math.min(i, app.song.length - 1)}"]`)?.focus();
+  }
 });
 
 lane.addEventListener('dblclick', (e) => {

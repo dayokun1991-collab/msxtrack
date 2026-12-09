@@ -3,6 +3,7 @@ import { noteName, NOTE_OFF, ROWS, clamp, PAT_AREAS } from '../mtk.js';
 import { FX, COL_HINTS, JAM_HINT } from '../hints.js';
 import {
   app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff, voiceCount, isSccVoice, insForVoice, VOICE_NAMES,
+  play, stop,
 } from '../core.js';
 
 const grid = $('grid');
@@ -261,7 +262,13 @@ export function trackerKey(e, held, setIns) {
     case 'End': app.row = len - 1; updateCursor(); return true;
     case 'ArrowLeft': if (--app.col < 0) { app.ch = (app.ch + voiceCount() - 1) % voiceCount(); app.col = lastCol(app.ch); } updateCursor(); return true;
     case 'ArrowRight': if (++app.col > lastCol(app.ch)) { app.col = 0; app.ch = (app.ch + 1) % voiceCount(); } updateCursor(); return true;
-    case 'Tab': app.ch = (app.ch + (e.shiftKey ? voiceCount() - 1 : 1)) % voiceCount(); app.col = 0; updateCursor(); return true;
+    case 'Tab': {                       // past the last voice, Tab leaves the grid
+      const n = app.ch + (e.shiftKey ? -1 : 1);
+      if (n < 0 || n >= voiceCount()) return false;
+      app.ch = n; app.col = 0; updateCursor(); return true;
+    }
+    // like the cartridge: RETURN plays/stops from this position, SHIFT+RETURN from this row
+    case 'Enter': if (app.playing) stop(); else play(e.shiftKey); return true;
     case 'Delete': clearField(); return true;
     case 'Backspace': shiftTrack(-1); return true;
     case 'Insert': shiftTrack(1); return true;

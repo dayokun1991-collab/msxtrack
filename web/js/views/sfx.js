@@ -1,7 +1,7 @@
 // Sound effect tester: fires the song's instruments over the music the way
 // the game replayer's mtk_sfx does (the engine's sfx voice), with 8 pads.
 import { noteName } from '../mtk.js';
-import { app, $, hex, insColor, registerView, audio, togglePlay, showStatus } from '../core.js';
+import { app, $, hex, insColor, registerView, audio, togglePlay, showStatus, esc } from '../core.js';
 
 const KEY = 'msxtrack-sfx-pads';
 let pads = load(), last = null, open = false;
@@ -24,8 +24,8 @@ function render() {
   const s = app.song;
   $('sfx-pads').innerHTML = pads.map((p, k) => `
     <div class="sfx-pad" data-k="${k}" style="--c:${insColor(p.ins)}">
-      <button class="fire" data-fire="${k}" title="Fire (key ${k + 1})">${k + 1} ${s.insName(p.ins) || `INSTR ${hex(p.ins, 1)}`}</button>
-      <select data-f="ins" aria-label="Pad ${k + 1} instrument">${opts(15, 1, (i) => `${hex(i, 1)} ${s.insName(i)}`, p.ins)}</select>
+      <button class="fire" data-fire="${k}" title="Fire (key ${k + 1})">${k + 1} ${esc(s.insName(p.ins) || `INSTR ${hex(p.ins, 1)}`)}</button>
+      <select data-f="ins" aria-label="Pad ${k + 1} instrument">${opts(15, 1, (i) => `${hex(i, 1)} ${esc(s.insName(i))}`, p.ins)}</select>
       <div class="row">
         <select data-f="note" aria-label="Pad ${k + 1} note">${opts(96, 1, noteName, p.note)}</select>
         <select data-f="ch" aria-label="Pad ${k + 1} voice">${opts(3, 0, (c) => 'ABC'[c], p.ch)}</select>

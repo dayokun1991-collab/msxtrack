@@ -44,8 +44,11 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   await page.click('#grid .prow[data-row="2"] .cell[data-ch="5"] .f[data-col="5"]');
   await page.keyboard.press('ArrowRight');
   check('→ from the last column of an SCC voice goes to the next voice (one effect column)', (await ev(() => [window.msxtrack.app.ch, window.msxtrack.app.col].join())) === '6,0');
-  await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
-  check('Tab wraps from H to A', (await ev(() => window.msxtrack.app.ch)) === 0);
+  await page.keyboard.press('Tab');
+  check('Tab goes on to H', (await ev(() => window.msxtrack.app.ch)) === 7);
+  await page.keyboard.press('Tab');
+  check('Tab from H leaves the grid (no keyboard trap)', (await ev(() => [window.msxtrack.app.ch, document.activeElement.id].join())) !== '7,grid');
+  await page.click('#grid .prow[data-row="2"] .cell[data-ch="0"] .f[data-col="0"]');
   await page.click('#song-scc');
   check('the SCC cannot be switched off while voices D-H have notes', (await page.isChecked('#song-scc')) && (await status()).includes('D–H'));
 
