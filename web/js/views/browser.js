@@ -86,10 +86,10 @@ $('ins-list').addEventListener('pointerdown', (e) => {
     ghost.style.top = `${ev.clientY + 10}px`;
     target = find(ev.clientX, ev.clientY);
     mark(target?.el, target?.cls);
-    if (target) ghost.dataset.hint = target.row >= 0 ? 'swap' : 'add';
+    if (target) ghost.dataset.hint = target.row >= 0 ? (ev.shiftKey ? 'swap-all' : 'swap') : 'add';
     else delete ghost.dataset.hint;
   };
-  const up = () => {
+  const up = (ev) => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
     jamOff(0);
@@ -97,7 +97,7 @@ $('ins-list').addEventListener('pointerdown', (e) => {
     ghost.remove();
     document.body.classList.remove('dragging-ins');
     mark(null);
-    if (target?.row >= 0) setChannelIns(target.row, i);
+    if (target?.row >= 0) setChannelIns(target.row, i, ev.shiftKey);   // Shift: in every pattern
     else if (target) addChannel(i);
     setTimeout(() => { dragged = false; }, 0);   // ignore the click that ends the drag
   };

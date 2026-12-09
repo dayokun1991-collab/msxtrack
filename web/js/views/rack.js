@@ -160,28 +160,48 @@ rows.addEventListener('change', (e) => {
 
 // Give a rack line another instrument (an instrument dropped on it): its
 // steps stay and play the new sound in every pattern.
-export function setChannelIns(i, ins) {
+// Give a rack line another instrument: its notes in the open pattern (or,
+// with all = true, in every pattern) play the new instrument.
+export function setChannelIns(i, ins, all = false) {
   const ch = app.rack[i];
   if (!ch || ch.ins === ins) return;
-  const old = ch.ins, v = ch.voice, s = app.song;
-  const twin = app.rack.findIndex((c, k) => k !== i && c.voice === v && c.ins === ins);
+  const old = ch.ins, v = ch.voice, s = app.song, note = ch.note;
+  const other = (want) => app.rack.findIndex((c, k) => k !== i && c.voice === v && c.ins === want);
+  const plays = (p, want) => {          // does this pattern play the instrument on the voice?
+    const insOf = voiceInstruments(p, v);
+    for (let r = 0; r < s.patlen; r++) { const c = s.getCell(p, r, v); if (c.note && c.note < 97 && insOf[r] === want) return true; }
+    return false;
+  };
+  let changed = 0, oldLeft = false;
   edit(() => {
     for (let p = 0; p < MAXPAT; p++) {
-      if (s.patternEmpty(p)) continue;
+      if (s.patternEmpty(p) || (!all && p !== app.pat)) continue;
       const insOf = voiceInstruments(p, v);
       for (let r = 0; r < s.patlen; r++) {
         const c = s.getCell(p, r, v);
-        const note = c.note && c.note < 97;
-        if ((note && insOf[r] === old) || c.ins === old) { c.ins = ins; s.setCell(p, r, v, c); }
+        const isNote = c.note && c.note < 97;
+        if ((isNote && insOf[r] === old) || c.ins === old) { c.ins = ins; s.setCell(p, r, v, c); changed++; }
       }
     }
-    ch.ins = ins;
-    if (twin >= 0) app.rack.splice(i, 1);    // the same instrument on the same voice: one line
+    for (let p = 0; p < MAXPAT && !oldLeft; p++) if (!s.patternEmpty(p) && plays(p, old)) oldLeft = true;
+    // one line per instrument and voice: a line for the new instrument, and
+    // one for the old instrument while other patterns still play it
+    const needNew = other(ins) < 0, needOld = oldLeft && other(old) < 0;
+    if (needNew) ch.ins = ins;
+    if (needNew && needOld) app.rack.splice(i + 1, 0, { ins: old, voice: v, note });
+    if (!needNew && !needOld) app.rack.splice(i, 1);
   });
   saveUI();
   app.ins = ins;
-  showStatus(`${s.insName(old) || 'The line'} → ${s.insName(ins)}${twin >= 0 ? ' (joined with its other line)' : ''}`);
-  jam(ch.note, v, 12, ins);
+  const from = s.insName(old) || 'The line', to = s.insName(ins);
+  if (all) showStatus(`${from} → ${to} in every pattern`);
+  else {
+    const uses = Array.from({ length: s.length }, (_, k) => s.order(k)).filter((p) => p === app.pat).length;
+    showStatus(`${from} → ${to} in pattern ${hex(app.pat)}${uses > 1 ? ` (it plays ${uses}× in the playlist)` : ''}`
+      + `${oldLeft ? `; other patterns keep ${from}` : ''} – Shift+drop changes every pattern`);
+  }
+  if (!changed && !all) showStatus(`${from} plays no notes in pattern ${hex(app.pat)}: the line now plays ${to} here`);
+  jam(note, v, 12, ins);
 }
 
 // a new rack line for an instrument, on the least used voice

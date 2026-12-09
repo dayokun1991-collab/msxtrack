@@ -44,23 +44,40 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   await page.click('#mode-pat');
 
   // ---- drag an instrument from the browser onto the channel rack ----
-  const dragIns = async (ins, to) => {
+  const dragIns = async (ins, to, shift = false) => {
     await page.locator(`#ins-list button[data-i="${ins}"]`).scrollIntoViewIfNeeded();
     const from = await page.locator(`#ins-list button[data-i="${ins}"]`).boundingBox();
     await page.mouse.move(from.x + 30, from.y + from.height / 2);
     await page.mouse.down();
     await page.mouse.move(to.x, to.y, { steps: 12 });
+    if (shift) await page.keyboard.down('Shift');
     await page.mouse.up();
+    if (shift) await page.keyboard.up('Shift');
   };
   const pluckRow = await page.locator('.rk-row', { has: page.locator('.rk-name', { hasText: 'PLUCK' }) }).boundingBox();
   const rackLen = await ev(() => window.msxtrack.app.rack.length);
-  await dragIns(10, { x: pluckRow.x + 60, y: pluckRow.y + pluckRow.height / 2 });
+  await dragIns(10, { x: pluckRow.x + 60, y: pluckRow.y + pluckRow.height / 2 }, true);
   const melody = await cell(1, 0, 0);   // the demo's melody: pattern 1, voice A
-  check('dropping LASER on the PLUCK line swaps its instrument', await page.locator('.rk-name', { hasText: 'LASER' }).count() === 1
+  check('Shift+dropping LASER on the PLUCK line swaps its instrument', await page.locator('.rk-name', { hasText: 'LASER' }).count() === 1
     && await page.locator('.rk-name', { hasText: 'PLUCK' }).count() === 0, `rack: ${await ev(() => window.msxtrack.app.rack.map((c) => c.ins).join(','))}`);
   check('... and its notes in every pattern play LASER', melody.note && melody.ins === 10, JSON.stringify(melody));
   await page.keyboard.press('Control+z');
   check('Ctrl+Z gives the line and its notes PLUCK back', (await cell(1, 0, 0)).ins === 2 && await page.locator('.rk-name', { hasText: 'PLUCK' }).count() === 1);
+  // a plain drop changes the open pattern only
+  await ev(() => { window.msxtrack.app.pat = 1; });
+  await page.click('#pat-clone');
+  const copy = await ev(() => window.msxtrack.app.pat);
+  const pr = await page.locator('.rk-row', { has: page.locator('.rk-name', { hasText: 'PLUCK' }) }).boundingBox();
+  await dragIns(10, { x: pr.x + 60, y: pr.y + pr.height / 2 });
+  check('dropping LASER changes the open pattern only', (await cell(copy, 0, 0)).ins === 10 && (await cell(1, 0, 0)).ins === 2,
+    `${(await cell(copy, 0, 0)).ins} / ${(await cell(1, 0, 0)).ins}`);
+  check('... and the rack keeps a PLUCK line for the other pattern', await page.locator('.rk-name', { hasText: 'PLUCK' }).count() === 1
+    && await page.locator('.rk-name', { hasText: 'LASER' }).count() === 1);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await ev(() => { window.msxtrack.app.pat = 0; });
+  check('Ctrl+Z undoes it and the copy', (await ev((p) => window.msxtrack.app.song.patternEmpty(p), copy))
+    && await page.locator('.rk-name', { hasText: 'LASER' }).count() === 0);
   const foot = await page.locator('.rk-foot .note').boundingBox();
   await dragIns(12, { x: foot.x + 40, y: foot.y - 6 });
   check('dropping on empty rack space adds a line', (await ev(() => window.msxtrack.app.rack.length)) === rackLen + 1

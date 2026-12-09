@@ -205,8 +205,10 @@ https://dayokun1991-collab.github.io/msxtrack/app/
   * Click or drag across steps to paint notes. Channels on the same voice
     share it (one note at a time), which suits drums.
   * Drag an instrument from the browser onto a rack line to give that line
-    the instrument. Its steps stay and play the new sound in every pattern.
-    Drop it on empty rack space to add a new line.
+    the instrument in the open pattern: its steps stay and play the new
+    sound there, while other patterns keep the old instrument (the rack then
+    shows a line for each). Hold Shift when you drop to change it in every
+    pattern. Drop it on empty rack space to add a new line.
 * **Piano roll:** the notes of one voice as bars.
   * Draw, move, resize and delete notes with the mouse.
   * The other voices show as ghost notes, and a velocity lane sets each
