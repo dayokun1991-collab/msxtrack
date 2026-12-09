@@ -70,6 +70,7 @@
           <label class="field">Speed <input id="song-speed" type="number" min="1" max="31" title="Frames per row (lower = faster)"></label>
           <label class="field">Steps <input id="song-rows" type="number" min="1" max="64" title="Steps (rows) per pattern"></label>
         </div>
+        <label class="field">Groove <input id="song-groove" placeholder="off – e.g. 8 4 for swing" spellcheck="false" title="Frames per row, taking turns (up to 8 numbers). Replaces Speed while set; empty = off"></label>
         <p class="note" id="song-info"></p>
       </details>
       <details open>
@@ -221,6 +222,10 @@
         <div class="leds" id="kn-leds"></div>
         <p class="note">Knobs: drag up or down (Shift: fine), mouse wheel or arrow keys; double-click resets.
           Sliders: drag across the steps; double-click resets a step.</p>
+      </div>
+      <div class="fields">
+        <label class="field" title="After its last step, carry on with another instrument's steps: chain instruments for sounds longer than 16 steps">Then play <select id="ins-next"></select></label>
+        <span class="note" id="ins-chain"></span>
       </div>
       <div class="btnrow">
         <button id="ins-test" class="play" title="Hold to hear the instrument (or play the piano keys)">▶ Test</button>

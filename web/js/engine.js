@@ -5,7 +5,7 @@ import { notetab, voltab, sinetab } from './tables.js';
 import {
   NOTE_OFF, PATBASE, PATSIZE, ROWSZ, MAXPAT, S_SPEED, S_PATLEN, S_LEN, S_LOOP,
   S_ORDERS, S_INSTR, INSSZ, I_LEN, I_LOOP, I_SPEED, I_SHAPE, I_EMODE, I_EPERL,
-  I_EPERH, I_STEPS, STEPSZ,
+  I_EPERH, I_STEPS, STEPSZ, I_NEXT, S_GROOVE, FX2BASE, FX2SIZE, FX2ROW,
 } from './mtk.js';
 
 const s8 = (v) => (v & 0x80 ? (v & 0xff) - 256 : v & 0xff);
@@ -39,6 +39,7 @@ export class Engine {
     this.jump = 0xff; this.brk = 0xff; this.first = 0; this.envMan = 0;
     this.rowFlag = 0; this.dispRow = 0; this.dispOrd = 0;
     this.jamCut = 30;
+    this.grvPos = 0; this.grvOff = 0; this.fx2ptr = FX2BASE;
     this.sfxOn = 0; this.sfxTime = 0; this.sfxChan = 0; this.sfxCh = newChannel();
     this.resetChans();
   }
@@ -47,7 +48,12 @@ export class Engine {
   patAddr(p) { if (p >= this.numpat) p = 0; return PATBASE + p * PATSIZE; }
   insAddr(i) { return S_INSTR + (i & 255) * INSSZ; }
   setInstr(c, i) { c.ins = i; c.insOff = this.insAddr(i); }
-  setPatptr(pos) { this.patptr = this.patAddr(this.data[S_ORDERS + pos]); }
+  setPatptr(pos) {
+    let p = this.data[S_ORDERS + pos];
+    if (p >= this.numpat) p = 0;
+    this.patptr = this.patAddr(p);
+    this.fx2ptr = FX2BASE + p * FX2SIZE;
+  }
 
   resetChans() {
     for (let i = 0; i < 3; i++) {
@@ -59,7 +65,18 @@ export class Engine {
     }
   }
 
+  // ticks for the next row: the groove if the song has one (until an Fxx)
+  nextSpeed() {
+    const d = this.data, n = d[S_GROOVE];
+    if (this.grvOff || !n || n > 8) return this.speed;
+    let pos = this.grvPos < n ? this.grvPos : 0;
+    const v = d[S_GROOVE + 1 + pos];
+    this.grvPos = pos + 1 < n ? pos + 1 : 0;
+    return v || this.speed;
+  }
+
   playStart(mode, ord, row) {
+    this.grvPos = 0; this.grvOff = 0;
     this.resetChans();
     this.speed = this.data[S_SPEED];
     this.tick = 1;
@@ -73,6 +90,8 @@ export class Engine {
 
   // loop any pattern, also one that is not in the song yet
   playPattern(pat, row) {
+    this.grvPos = 0; this.grvOff = 0;
+    this.fx2ptr = FX2BASE + pat * FX2SIZE;
     this.resetChans();
     this.speed = this.data[S_SPEED];
     this.tick = 1;
@@ -91,7 +110,7 @@ export class Engine {
       this.tick = (this.tick - 1) & 255;
       if (this.tick === 0) {
         this.processRow();
-        this.tick = this.speed;
+        this.tick = this.nextSpeed();
         this.first = 1;
       }
     }
@@ -135,6 +154,12 @@ export class Engine {
     this.jump = 0xff; this.brk = 0xff;
     let a = this.patptr + this.row * ROWSZ;
     for (const c of this.ch) { this.processCell(c, a); a += 4; }
+    // the second effect column, after the cells
+    let f = this.fx2ptr + this.dispRow * FX2ROW;
+    for (const c of this.ch) {
+      if (this.data[f] & 0x40) this.applyFx(c, this.data[f] & 15, this.data[f + 1]);
+      f += 2;
+    }
     this.rowFlag = 1;
     const d = this.data;
     let row;
@@ -214,7 +239,7 @@ export class Engine {
       case 12: c.cut = p; break;
       case 13: this.brk = p; break;
       case 14: c.det = p; break;
-      case 15: if (p) this.speed = p; break;
+      case 15: if (p) { this.speed = p; this.grvOff = 1; } break;
     }
   }
 
@@ -233,7 +258,8 @@ export class Engine {
     const st = ins + ((I_STEPS + ((c.step * STEPSZ) & 255)) & 255);
     c.ovol = voltab[(((d[st] & 15) << 4) + c.vol) & 255];
     let arp = d[st + 1];
-    c.swp = clampPitch(c.swp + s8(d[st + 2]));
+    // F flag: the sweep byte is a fixed (fine) pitch offset
+    c.swp = clampPitch((d[st + 4] & 8 ? 0 : c.swp) + s8(d[st + 2]));
     c.onoi = c.novr !== 0xff ? c.novr : d[st + 3] & 31;
     const flags = d[st + 4];
     c.omix = flags & 3;
@@ -294,7 +320,10 @@ export class Engine {
     if (a < d[ins + I_SPEED]) { c.stick = a; return; }
     let s = (c.step + 1) & 255;
     const len = d[ins + I_LEN];
-    if (s >= len) {
+    if (s >= len && d[ins + I_NEXT] & 15) {
+      c.insOff = this.insAddr(d[ins + I_NEXT] & 15);   // chained: its steps follow on
+      s = 0;
+    } else if (s >= len) {
       const loop = d[ins + I_LOOP];
       if (loop < len) s = loop;
       else s = len ? len - 1 : 0;

@@ -1,5 +1,5 @@
 // Channel settings: the instrument / sound-effect editor.
-import { STEPS, clamp, I_LEN, I_LOOP, I_SPEED, I_SHAPE, I_EMODE, I_EPERL, I_EPERH, INSSZ } from '../mtk.js';
+import { STEPS, clamp, I_LEN, I_LOOP, I_SPEED, I_SHAPE, I_EMODE, I_EPERL, I_EPERH, I_NEXT, INSSZ } from '../mtk.js';
 import { SHAPES } from '../hints.js';
 import {
   app, $, hex, edit, registerView, renderAll, emit, songChanged, pushUndo, showStatus, setVal, jam, jamOff, insColor, saveUI,
@@ -11,7 +11,8 @@ const STEP_ROWS = [
   { key: 2, label: 'SWP', min: -128, max: 127, signed: true, title: 'Pitch sweep added every tick (minus = up)' },
   { key: 3, label: 'NOI', min: 0, max: 31, title: 'Noise period 0-31 (needs N on)' },
 ];
-const FLAGS = [{ bit: 1, label: 'T', title: 'Tone on' }, { bit: 2, label: 'N', title: 'Noise on' }, { bit: 4, label: 'E', title: 'Hardware envelope' }];
+const FLAGS = [{ bit: 1, label: 'T', title: 'Tone on' }, { bit: 2, label: 'N', title: 'Noise on' }, { bit: 4, label: 'E', title: 'Hardware envelope' },
+  { bit: 8, label: 'F', title: 'Fine pitch: SWP is a fixed offset on this step, not added up every tick' }];
 
 export function setIns(i) {
   app.ins = clamp(i, 1, 15);
@@ -38,6 +39,7 @@ function render() {
   $('ins-title').textContent = `${hex(i, 1)} ${s.insName(i)}`;
   $('ins-title').style.color = insColor(i);
   setVal('ins-name', s.insName(i));
+  renderNext();
   if (app.insUi === 'knobs') { renderKnobs(); markStep(app.shownStep); return; }
   setVal('ins-len', s.insByte(i, I_LEN));
   setVal('ins-speed', s.insByte(i, I_SPEED));
@@ -53,6 +55,22 @@ function render() {
   shape.value = s.insByte(i, I_SHAPE) & 15;
   $('ins-emode').value = Math.min(4, s.insByte(i, I_EMODE));
   renderSteps();
+}
+
+// "then play": a chained instrument continues after the last step (more than 16 steps)
+function renderNext() {
+  const s = app.song, i = app.ins, sel = $('ins-next');
+  let h = '<option value="0">nothing (loop or hold)</option>';
+  for (let k = 1; k < 16; k++) h += `<option value="${k}">${hex(k, 1)} ${s.insName(k) || ''}${k === i ? ' (itself)' : ''}</option>`;
+  sel.innerHTML = h;
+  sel.value = s.insByte(i, I_NEXT) & 15;
+  // the whole chain, as the player will follow it
+  const seen = [i];
+  let n = s.insByte(i, I_NEXT) & 15, total = s.insByte(i, I_LEN);
+  while (n && !seen.includes(n)) { seen.push(n); total += s.insByte(n, I_LEN); n = s.insByte(n, I_NEXT) & 15; }
+  $('ins-chain').textContent = seen.length > 1
+    ? `${seen.map((k) => hex(k, 1)).join(' → ')}${n ? ` → ${hex(n, 1)} …` : ''}: ${total} steps${n ? ', then round again' : ''}`
+    : '';
 }
 
 function renderSteps() {
@@ -115,7 +133,8 @@ $('ins-name').addEventListener('blur', () => {
 $('ins-len').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_LEN, clamp(+e.target.value, 1, 16)); }));
 $('ins-speed').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_SPEED, clamp(+e.target.value, 1, 63)); }));
 $('ins-loop').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_LOOP, +e.target.value); }));
-$('ins-shape').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_SHAPE, +e.target.value); }));
+$('ins-shape').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_SHAPE, (app.song.insByte(app.ins, I_SHAPE) & 0xf0) | +e.target.value); }));
+$('ins-next').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_NEXT, +e.target.value); }));
 $('ins-emode').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_EMODE, +e.target.value); }));
 $('ins-eper').addEventListener('change', (e) => insEdit(() => {
   const v = clamp(+e.target.value, 0, 65535);

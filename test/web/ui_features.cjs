@@ -274,6 +274,69 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   check('pads are remembered', (await page.textContent('[data-fire="1"]')).includes('BASS') && (await page.inputValue('.sfx-pad[data-k="1"] select[data-f="note"]')) === '25');
   await page.click('#sfx-close');
 
+  // ===================== groove, 2nd effect column, chains, fine pitch =====================
+  await page.click('#btn-new');
+  await page.waitForFunction(() => window.msxtrack.app.song.name !== 'DEMO TUNE');
+  await page.fill('#song-groove', '8 4');
+  await page.press('#song-groove', 'Enter');
+  check('groove 8 4 is stored', JSON.stringify(await ev(() => window.msxtrack.app.song.groove)) === '[8,4]');
+  check('the BPM follows the groove (6 frames a row on average)', (await page.inputValue('#bpm')) === String(Math.round(59.923 * 60 / 24)), await page.inputValue('#bpm'));
+  await page.fill('#song-groove', '8 x');
+  await page.press('#song-groove', 'Enter');
+  check('a bad groove is refused and the old one kept', (await page.inputValue('#song-groove')) === '8 4' && (await page.textContent('#status')).includes('Groove'));
+  await page.click('#btn-undo');
+  check('undo removes the groove', JSON.stringify(await ev(() => window.msxtrack.app.song.groove)) === '[]');
+  await page.click('#btn-redo');
+  // the second effect column in the tracker
+  await page.click('#tab-tracker');
+  const P2 = await ev(() => window.msxtrack.app.pat);
+  await page.click('#grid .prow[data-row="0"] .cell[data-ch="1"] .f[data-col="6"]');
+  await page.keyboard.type('437');
+  const f2 = await ev((p) => window.msxtrack.app.song.getFx2(p, 0, 1), P2);
+  check('typing in effect column 2 sets it (437 = vibrato)', f2.fx === 4 && f2.param === 0x37, JSON.stringify(f2));
+  check('... and moves down a row', (await ev(() => window.msxtrack.app.row)) === 1);
+  check('effect column 2 shows in the grid', (await page.textContent('#grid .prow[data-row="0"] .cell[data-ch="1"] .fx2')).replace(/\s/g, '') === '437');
+  check('the hint explains column 2', (await page.textContent('#hint')).includes('column 2'));
+  await page.click('#grid .prow[data-row="0"] .cell[data-ch="1"] .f[data-col="3"]');
+  await page.keyboard.type('A0F');
+  check('column 1 and column 2 are separate', (await ev((p) => window.msxtrack.app.song.getCell(p, 0, 1).fx, P2)) === 10 && (await ev((p) => window.msxtrack.app.song.getFx2(p, 0, 1).fx, P2)) === 4);
+  await page.click('#grid .prow[data-row="0"] .cell[data-ch="1"] .f[data-col="0"]');
+  await page.keyboard.press('Insert');
+  check('Insert moves column 2 down with the notes', (await ev((p) => window.msxtrack.app.song.getFx2(p, 1, 1).fx, P2)) === 4 && (await ev((p) => window.msxtrack.app.song.getFx2(p, 0, 1).fx, P2)) === null);
+  await page.click('#pat-clone');
+  const P3 = await ev(() => window.msxtrack.app.pat);
+  check('copying a pattern copies column 2', P3 !== P2 && (await ev((p) => window.msxtrack.app.song.getFx2(p, 1, 1).param, P3)) === 0x37);
+  await page.click('#grid .prow[data-row="1"] .cell[data-ch="1"] .f[data-col="7"]');
+  await page.keyboard.press('Delete');
+  check('Delete clears column 2', (await ev((p) => window.msxtrack.app.song.getFx2(p, 1, 1).fx, P3)) === null);
+  // chained instruments and fine pitch
+  await page.locator('#ins-list button[data-i="2"]').click();
+  await page.click('.ins-ui [data-ui="classic"]');
+  await page.selectOption('#ins-next', '3');
+  check('Then play chains instrument 2 to 3', (await ev(() => window.msxtrack.app.song.insByte(2, 7))) === 3);
+  check('the chain and its length are shown', /2 → 3: \d+ steps/.test(await page.textContent('#ins-chain')), await page.textContent('#ins-chain'));
+  await page.locator('#ins-list button[data-i="3"]').click();
+  await page.selectOption('#ins-next', '2');
+  check('a circular chain says it goes round', (await page.textContent('#ins-chain')).includes('round again'));
+  await page.selectOption('#ins-next', '0');
+  await page.click('#steps .tg[data-step="0"][data-bit="8"]');
+  check('the F button sets fine pitch on a step', ((await ev(() => window.msxtrack.app.song.stepByte(3, 0, 4))) & 8) === 8);
+  await page.selectOption('#ins-shape', '10');
+  await ev(() => { const s = window.msxtrack.app.song; s.setInsByte(3, 3, (s.insByte(3, 3) & 15) | 0x50); });
+  await page.selectOption('#ins-shape', '12');
+  check('changing the envelope shape keeps the sample number', (await ev(() => window.msxtrack.app.song.insByte(3, 3))) === 0x5c);
+  await ev(() => { const s = window.msxtrack.app.song; s.setInsByte(3, 3, s.insByte(3, 3) & 15); });
+  // it all survives a save and a load
+  const rt = await ev(async () => {
+    const m = await import('./js/mtk.js'), s = window.msxtrack.app.song;
+    const b = m.Song.fromMTK(s.toMTK());
+    return b.data.every((x, i) => x === s.data[i]) && s.toMTK().length;
+  });
+  check('.MTK save and load keep groove, column 2, chains and flags', !!rt, rt);
+  await page.reload();
+  await page.waitForFunction(() => window.msxtrack);
+  check('autosave keeps them too', JSON.stringify(await ev(() => window.msxtrack.app.song.groove)) === '[8,4]' && (await ev(() => window.msxtrack.app.song.insByte(2, 7))) === 3 && (await ev((p) => window.msxtrack.app.song.getFx2(p, 1, 1).param, P2)) === 0x37);
+
   check('no errors in the page', errors.length === 0, errors.slice(0, 3).join(' | '));
   console.log(`RESULT fails=${fails}`);
   await browser.close();

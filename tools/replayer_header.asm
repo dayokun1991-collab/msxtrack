@@ -4,7 +4,7 @@
 ;  engine (src/player_core.asm) - edit those, not this file.
 ;
 ;  Usage:
-;      MTK_RAM equ 0E000h          ; MTK_RAMSIZE (175) bytes of RAM
+;      MTK_RAM equ 0E000h          ; MTK_RAMSIZE (198) bytes of RAM
 ;              include "mtkplay.asm"
 ;
 ;      ld hl,song : call mtk_init  ; Z = ok
@@ -32,5 +32,5 @@
 ;    BIOS saves them before calling H.TIMI.
 ;  - Port A0h/A1h only; register 7 keeps the MSX I/O bits (10xxxxxx).
 ;  - Labels all start with mtk_ / MTK_. Plain Z80 syntax (built and tested
-;    with pasmo). About 2.3KB of code and tables.
+;    with pasmo). About 2.5KB of code and tables.
 ; ===========================================================================

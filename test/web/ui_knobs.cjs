@@ -102,7 +102,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   await knob('len').focus(); await page.keyboard.press('Home');
   for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowUp');           // 6 steps
   check('Steps 6: ten sliders are dimmed', (await page.locator('#kn-lane .ks.off').count()) === 10);
-  check('Steps 6: ten LEDs per row are dimmed', (await page.locator('#kn-leds .led.off').count()) === 30);
+  check('Steps 6: ten LEDs per row are dimmed', (await page.locator('#kn-leds .led.off').count()) === 40);   // 4 rows: tone, noise, envelope, fine
   await knob('loop').focus(); await page.keyboard.press('Home');
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp');           // loop to step 2
   check('Loop → 2 marks step 2', (await page.locator('#kn-lane .hd.loop').getAttribute('data-hd')) === '2');
@@ -193,7 +193,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   check('Knobs shows a value typed in Classic (-50)', (await slider(0).locator('span').textContent()) === '-50');
 
   // ===== LEDs =====
-  for (const [bit, name] of [[1, 'tone'], [2, 'noise'], [4, 'envelope']]) {
+  for (const [bit, name] of [[1, 'tone'], [2, 'noise'], [4, 'envelope'], [8, 'fine pitch']]) {
     const before = await sb(7, 4);
     await page.locator(`#kn-leds .led[data-step="7"][data-bit="${bit}"]`).click();
     const after = await sb(7, 4);

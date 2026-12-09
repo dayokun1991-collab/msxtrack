@@ -43,7 +43,18 @@ done
 rm -rf "$ROMDIR"
 # the web engine's sound effects against the replayer's mtk_sfx
 echo "== sound effects over the music (replayer vs web engine)"
-node test/sfx/sfx_equiv.mjs C-BIOS_MSX1 || status=1
+node test/replayer/sfx_equiv.mjs C-BIOS_MSX1 || status=1
+# song extensions: the replayer plays all of them like the web engine; the
+# cartridge tracker loads such a file and plays all but the 2nd effect column
+echo "== song extensions (replayer vs web engine)"
+node test/replayer/ext_equiv.mjs C-BIOS_MSX1 || status=1
+echo "== song extensions in the cartridge tracker"
+EXTDIR=$(mktemp -d)
+node test/replayer/make_ext_files.mjs "$EXTDIR"
+MSXT_SYMS="$SYMS" SONG="$EXTDIR/ext.mtk" OUT="$EXTDIR/trk.log" FRAMES=3000 timeout 300 xvfb-run -a \
+  openmsx -machine C-BIOS_MSX1 -carta build/msxtrack.rom -script test/web/record_ref.tcl >/dev/null 2>&1 || true
+node test/web/engine_equiv.mjs "$EXTDIR/ext_nofx2.mtk" "$EXTDIR/trk.log" || status=1
+rm -rf "$EXTDIR"
 rm -f "$SYMS" "$EXSYMS" "$EXSYMS.sym"
 [ $status -eq 0 ] && echo "ALL TESTS PASSED" || echo "SOME TESTS FAILED"
 exit $status

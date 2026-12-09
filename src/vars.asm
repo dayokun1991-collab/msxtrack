@@ -19,7 +19,8 @@ SNG_PATLEN: ds 1            ; rows per pattern (1..64)
 SNG_LEN:    ds 1            ; order list length (1..128)
 SNG_LOOP:   ds 1            ; restart position
 SNG_NAME:   ds 16
-            ds 12           ; reserved
+SNG_GROOVE: ds 9            ; groove: length 0-8, then ticks per row
+            ds 3            ; reserved
 ORDERS:     ds ORDMAX
 INSTR:      ds NINS*INSSZ
 SONGDATA_END:
@@ -54,6 +55,17 @@ PL_ROWFLAG: ds 1
 PL_DISPROW: ds 1
 PL_DISPORD: ds 1
 PU_BIT:     ds 1
+PL_GRVPOS:  ds 1
+PL_GRVOFF:  ds 1
+PL_FX2BASE: ds 2            ; second effect columns (0 = none: the tracker has none)
+PL_FX2PTR:  ds 2
+PL_CURPAT:  ds 1
+SMP_TAB:    ds 2            ; sample drums (0 = none: the tracker has none)
+SMP_ON:     ds 1
+SMP_CH:     ds 1
+SMP_PTR:    ds 2
+SMP_LEFT:   ds 2
+SMP_LEVEL:  ds 1
 
 ; ---- user interface state --------------------------------------------------
 PCUR:       ds 2            ; print position in SCRBUF

@@ -24,6 +24,12 @@ player_frame:
         call player_tick
         jp psg_update
 
+; the tracker has only the PSG's three voices
+ext_row:
+ext_ticks:
+ext_reset:
+        ret
+
 ; A = pattern number -> HL = address (preserves BC)
 get_pat_addr:
         ld hl,NUMPAT

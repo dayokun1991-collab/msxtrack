@@ -50,9 +50,12 @@ I_SHAPE     equ 3
 I_EMODE     equ 4           ; 0 fixed period, 1-4 follow note
 I_EPERL     equ 5
 I_EPERH     equ 6
+I_NEXT      equ 7           ; 1-15: then continue with this instrument
 I_NAME      equ 8
 I_STEPS     equ 16
-STEPSZ      equ 5           ; vol, arp, sweep, noise, flags(T=1 N=2 E=4)
+STEPSZ      equ 5           ; vol, arp, sweep, noise, flags(T=1 N=2 E=4 F=8)
+                            ; F: the sweep byte is a fixed pitch offset
+FX2ROW      equ 6           ; second effect column: 3 x (command|40h, param)
 
 ; One frame of the sequencer and instruments (no PSG output yet)
 player_tick:
@@ -63,7 +66,7 @@ player_tick:
         dec (hl)
         jr nz,pf_chans
         call process_row
-        ld a,(PL_SPEED)
+        call next_speed
         ld (PL_TICK),a
         ld a,1
         ld (PL_FIRST),a
@@ -74,6 +77,7 @@ pf_chans:
         call chan_tick
         ld ix,CHAN2
         call chan_tick
+        call ext_ticks          ; more voices (the replayer's SCC)
         xor a
         ld (PL_FIRST),a
         ret
@@ -99,6 +103,27 @@ process_row:
         call process_cell
         ld ix,CHAN2
         call process_cell
+        ld hl,(PL_FX2PTR)       ; second effect column, after the cells
+        ld a,h
+        or l
+        jr z,pr_nofx2
+        ld a,(PL_DISPROW)       ; + row * 6
+        ld e,a
+        ld d,0
+        add hl,de
+        add hl,de
+        add hl,de
+        add hl,de
+        add hl,de
+        add hl,de
+        ld ix,CHAN0
+        call fx2_cell
+        ld ix,CHAN1
+        call fx2_cell
+        ld ix,CHAN2
+        call fx2_cell
+pr_nofx2:
+        call ext_row            ; more voices (the replayer's SCC)
         ld a,1
         ld (PL_ROWFLAG),a
         ld a,(PL_JUMP)
@@ -156,15 +181,77 @@ pr_rowok:
         ld (PL_ROW),a
         ret
 
-; A = order position -> PL_PATPTR (preserves BC)
+; A = order position -> PL_PATPTR, PL_FX2PTR (preserves BC)
 set_patptr:
         ld e,a
         ld d,0
         ld hl,(PL_ORDERS)
         add hl,de
         ld a,(hl)
+        ld hl,NUMPAT
+        cp (hl)
+        jr c,sp_ok
+        xor a
+sp_ok:  ld (PL_CURPAT),a
+        push af
         call get_pat_addr
         ld (PL_PATPTR),hl
+        pop af
+        ld hl,(PL_FX2BASE)      ; 384 bytes per pattern, if the song has them
+        ld d,a
+        ld a,h
+        or l
+        jr z,sp_fx2
+        ld e,0
+        add hl,de               ; + pattern * 256
+        srl d
+        rr e
+        add hl,de               ; + pattern * 128
+sp_fx2: ld (PL_FX2PTR),hl
+        ret
+
+; HL = second effect cell, IX = channel. Returns HL += 2
+fx2_cell:
+        ld b,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        bit 6,b
+        ret z
+        push hl
+        call apply_fx
+        pop hl
+        ret
+
+; ticks for the next row: the song's groove if it has one, else the speed
+next_speed:
+        ld a,(PL_GRVOFF)        ; an Fxx effect turns the groove off
+        or a
+        jr nz,ns_plain
+        ld a,(SNG_GROOVE)       ; groove length 1-8 (0 = none)
+        or a
+        jr z,ns_plain
+        cp 9
+        jr nc,ns_plain
+        ld b,a
+        ld a,(PL_GRVPOS)
+        cp b
+        jr c,ns_pos
+        xor a
+ns_pos: ld e,a
+        inc a
+        cp b
+        jr c,ns_st
+        xor a
+ns_st:  ld (PL_GRVPOS),a
+        ld d,0
+        ld hl,SNG_GROOVE+1
+        add hl,de
+        ld a,(hl)
+        or a
+        ret nz
+ns_plain:
+        ld a,(PL_SPEED)
         ret
 
 ; A = row -> HL = A*12
@@ -275,6 +362,7 @@ ac_note:
 
 trigger_note:                   ; D = note
         ld (ix+C_NOTE),d
+        call smp_note
         ld (ix+C_ACTIVE),1
         xor a
         ld (ix+C_STEP),a
@@ -300,6 +388,94 @@ trigger_note:                   ; D = note
         ld (PSGREG+13),a
         ld a,1
         ld (PL_ENVTRIG),a
+        ret
+
+; ---- sample drums: an instrument whose envelope-shape byte has a sample
+; number (1-15) in its high nibble starts that sample on its channel. Only
+; the replayer plays them (SMP_TAB stays 0 in the tracker). Keeps D.
+smp_note:
+        push de
+        call smp_chan
+        ld c,a                  ; C = channel 0-2 (3+ = the effect voice)
+        ld hl,(SMP_TAB)
+        ld a,h
+        or l
+        jr z,sn_done
+        ld e,(ix+C_INSL)
+        ld d,(ix+C_INSH)
+        push hl
+        ld hl,I_SHAPE
+        add hl,de
+        ld a,(hl)
+        pop hl
+        and 0F0h
+        jr z,sn_none
+        rrca
+        rrca
+        rrca
+        rrca
+        cp (hl)                 ; samples in the song
+        jr z,sn_have
+        jr nc,sn_none
+sn_have:
+        ld b,a
+        inc hl
+sn_walk:                        ; each: length in samples (2 bytes), data
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        inc de
+        srl d
+        rr e                    ; DE = bytes (2 samples a byte)
+        dec b
+        jr z,sn_found
+        add hl,de
+        jr sn_walk
+sn_found:
+        ld a,d
+        or e
+        jr z,sn_none
+        ld a,c
+        cp 3
+        jr nc,sn_done           ; not on the effect voice
+        ld (SMP_PTR),hl
+        ld (SMP_LEFT),de
+        ld (SMP_CH),a
+        xor a
+        ld (SMP_LEVEL),a
+        inc a
+        ld (SMP_ON),a
+        jr sn_done
+sn_none:                        ; another note on the sample's channel ends it
+        ld a,(SMP_ON)
+        or a
+        jr z,sn_done
+        ld a,(SMP_CH)
+        cp c
+        jr nz,sn_done
+        xor a
+        ld (SMP_ON),a
+sn_done:
+        pop de
+        ret
+
+; IX = channel -> A = 0-2 for CHAN0-CHAN2 (3 or more otherwise)
+smp_chan:
+        push ix
+        pop hl
+        ld de,CHAN0
+        or a
+        sbc hl,de
+        ld a,h
+        or a
+        ld a,3
+        ret nz
+        ld a,l
+        rlca
+        rlca
+        rlca
+        and 7
         ret
 
 ; A = note -> HL = tone period (destroys DE)
@@ -434,6 +610,8 @@ fx_speed:
         or a
         ret z
         ld (PL_SPEED),a
+        ld a,1
+        ld (PL_GRVOFF),a
         ret
 
 ; ---------------------------------------------------------------------------
@@ -508,8 +686,14 @@ ct_active:
         sbc a,a
         ld d,a
         push hl
+        inc hl
+        inc hl
+        bit 3,(hl)              ; F flag: a fixed offset, not a sweep
+        ld hl,0
+        jr nz,ct_fine
         ld l,(ix+C_SWPL)
         ld h,(ix+C_SWPH)
+ct_fine:
         add hl,de
         call clamp_pitch
         ld (ix+C_SWPL),l
@@ -735,6 +919,9 @@ ct_adv:
         inc a
         cp (iy+I_LEN)
         jr c,ct_step
+        ld a,(iy+I_NEXT)        ; chained to another instrument?
+        and 0Fh
+        jr nz,ct_chain
         ld a,(iy+I_LOOP)
         cp (iy+I_LEN)
         jr c,ct_step
@@ -748,6 +935,12 @@ ct_step:
 ct_stick:
         ld (ix+C_STICK),a
         ret
+ct_chain:
+        call ins_addr           ; its steps follow on (C_INS stays the same)
+        ld (ix+C_INSL),l
+        ld (ix+C_INSH),h
+        xor a
+        jr ct_step
 
 ; clamp signed HL to -4095..4095
 clamp_pitch:
@@ -900,6 +1093,8 @@ play_start:
         xor a
         ld (PL_ENVMAN),a
         ld (PL_ROWFLAG),a
+        ld (PL_GRVPOS),a
+        ld (PL_GRVOFF),a
         pop af
         ld (PL_PLAYING),a
         ei
@@ -938,5 +1133,5 @@ rc_clr: ld (hl),a
         add ix,de
         pop bc
         djnz rc_loop
-        ret
+        jp ext_reset
 

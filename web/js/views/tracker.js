@@ -1,5 +1,5 @@
 // Tracker window: the cartridge's pattern editor, with the same keys.
-import { noteName, NOTE_OFF, ROWS, ROWSZ, clamp } from '../mtk.js';
+import { noteName, NOTE_OFF, ROWS, ROWSZ, clamp, FX2SIZE } from '../mtk.js';
 import { FX, COL_HINTS, JAM_HINT } from '../hints.js';
 import {
   app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff,
@@ -8,7 +8,14 @@ import {
 const grid = $('grid');
 const EMPTY = { note: 0, ins: 0, vol: null, fx: null, param: 0 };
 
-function cellHTML(c) {
+// an effect column: command and parameter (cols k, k+1, k+2)
+function fxHTML(fx, param, k, cls) {
+  if (fx == null) return `<span class="f e" data-col="${k}">.</span><span class="f e" data-col="${k + 1}">.</span><span class="f e" data-col="${k + 2}">.</span>`;
+  const p = hex(param);
+  return `<span class="f ${cls}" data-col="${k}">${hex(fx, 1)}</span><span class="f ${cls}" data-col="${k + 1}">${p[0]}</span><span class="f ${cls}" data-col="${k + 2}">${p[1]}</span>`;
+}
+
+function cellHTML(c, f2) {
   const n = c.note ? `<span class="f n" data-col="0">${noteName(c.note)}</span>` : '<span class="f e" data-col="0">---</span>';
   const i = c.ins ? `<span class="f i" data-col="1">${hex(c.ins, 1)}</span>` : '<span class="f e" data-col="1">.</span>';
   const v = c.vol != null ? `<span class="f v" data-col="2">${hex(c.vol, 1)}</span>` : '<span class="f e" data-col="2">.</span>';
@@ -17,12 +24,12 @@ function cellHTML(c) {
     const p = hex(c.param);
     x = `<span class="f x" data-col="3">${hex(c.fx, 1)}</span><span class="f x" data-col="4">${p[0]}</span><span class="f x" data-col="5">${p[1]}</span>`;
   } else x = '<span class="f e" data-col="3">.</span><span class="f e" data-col="4">.</span><span class="f e" data-col="5">.</span>';
-  return `${n} ${i}${v} <span>${x}</span>`;
+  return `${n} ${i}${v} <span>${x}</span> <span class="fx2">${fxHTML(f2.fx, f2.param, 6, 'x2')}</span>`;
 }
 
 function rowHTML(r) {
   let h = `<span class="rn">${hex(r)}</span>`;
-  for (let ch = 0; ch < 3; ch++) h += `<span class="cell" data-ch="${ch}">${cellHTML(app.song.getCell(app.pat, r, ch))}</span>`;
+  for (let ch = 0; ch < 3; ch++) h += `<span class="cell" data-ch="${ch}">${cellHTML(app.song.getCell(app.pat, r, ch), app.song.getFx2(app.pat, r, ch))}</span>`;
   return h;
 }
 
@@ -75,11 +82,13 @@ function updateHint() {
   if (app.col === 0) h = app.rec ? COL_HINTS[0] : JAM_HINT;
   else if (app.col < 3) h = COL_HINTS[app.col];
   else {
-    const c = app.song.getCell(app.pat, app.row, app.ch);
+    const two = app.col >= 6;
+    const c = two ? app.song.getFx2(app.pat, app.row, app.ch) : app.song.getCell(app.pat, app.row, app.ch);
+    const pre = two ? 'Effect column 2 (applied after the note and column 1): ' : '';
     if (c.fx != null) {
       const [code, name, desc] = FX[c.fx];
-      h = `<b>${code} ${name}</b> — ${desc}. Here: ${hex(c.fx, 1)}${hex(c.param)}.`;
-    } else h = COL_HINTS[3];
+      h = `${pre}<b>${code} ${name}</b> — ${desc}. Here: ${hex(c.fx, 1)}${hex(c.param)}.`;
+    } else h = pre + COL_HINTS[3];
   }
   $('hint').innerHTML = h;
 }
@@ -111,8 +120,28 @@ export function enterNote(note) {
   advance();
 }
 
+function setFx2(fn) {
+  const p = app.pat, r = app.row, ch = app.ch;
+  edit(() => {
+    const c = app.song.getFx2(p, r, ch);
+    if (fn(c) === false) return false;
+    app.song.setFx2(p, r, ch, c.fx, c.param);
+  }, false);
+  renderRow(r);
+}
+
 function enterHex(d, setIns) {
   const col = app.col;
+  if (col >= 6) {
+    setFx2((c) => {
+      if (c.fx == null) { c.fx = 0; c.param = 0; }
+      if (col === 6) c.fx = d;
+      else if (col === 7) c.param = (c.param & 15) | (d << 4);
+      else c.param = (c.param & 0xf0) | d;
+    });
+    if (col < 8) { app.col++; updateCursor(); } else { app.col = 6; advance(); }
+    return;
+  }
   setCell((c) => {
     if (col === 1) { c.ins = d; if (d) setIns(d); }
     else if (col === 2) c.vol = d;
@@ -128,6 +157,7 @@ function enterHex(d, setIns) {
 
 function clearField() {
   const col = app.col;
+  if (col >= 6) { setFx2((c) => { if (c.fx == null) return false; c.fx = null; c.param = 0; }); app.col = 6; advance(); return; }
   setCell((c) => {
     if (col === 0) { c.note = 0; c.ins = 0; c.vol = null; }
     else if (col === 1) c.ins = 0;
@@ -142,24 +172,29 @@ function shiftTrack(dir) {
   const p = app.pat, ch = app.ch, len = app.song.patlen, r0 = app.row;
   edit(() => {
     const s = app.song;
+    const mv = (to, from) => {
+      s.setCell(p, to, ch, from < 0 ? EMPTY : s.getCell(p, from, ch));
+      const f = from < 0 ? { fx: null, param: 0 } : s.getFx2(p, from, ch);
+      s.setFx2(p, to, ch, f.fx, f.param);
+    };
     if (dir < 0) {
-      for (let r = r0; r < len - 1; r++) s.setCell(p, r, ch, s.getCell(p, r + 1, ch));
-      s.setCell(p, len - 1, ch, EMPTY);
+      for (let r = r0; r < len - 1; r++) mv(r, r + 1);
+      mv(len - 1, -1);
     } else {
-      for (let r = len - 1; r > r0; r--) s.setCell(p, r, ch, s.getCell(p, r - 1, ch));
-      s.setCell(p, r0, ch, EMPTY);
+      for (let r = len - 1; r > r0; r--) mv(r, r - 1);
+      mv(r0, -1);
     }
   });
 }
 
 function copy(whole, cut) {
-  const p = app.pat, o = app.song.cellOffset(p, 0, 0);
-  if (whole) app.clipPattern = app.song.data.slice(o, o + ROWS * ROWSZ);
-  else app.clipTrack = Array.from({ length: ROWS }, (_, r) => app.song.getCell(p, r, app.ch));
+  const p = app.pat, o = app.song.cellOffset(p, 0, 0), o2 = app.song.fx2Offset(p, 0, 0);
+  if (whole) app.clipPattern = { cells: app.song.data.slice(o, o + ROWS * ROWSZ), fx2: app.song.data.slice(o2, o2 + FX2SIZE) };
+  else app.clipTrack = Array.from({ length: ROWS }, (_, r) => ({ ...app.song.getCell(p, r, app.ch), f2: app.song.getFx2(p, r, app.ch) }));
   if (cut) {
     edit(() => {
-      if (whole) app.song.data.fill(0, o, o + ROWS * ROWSZ);
-      else for (let r = 0; r < ROWS; r++) app.song.setCell(p, r, app.ch, EMPTY);
+      if (whole) { app.song.data.fill(0, o, o + ROWS * ROWSZ); app.song.data.fill(0, o2, o2 + FX2SIZE); }
+      else for (let r = 0; r < ROWS; r++) { app.song.setCell(p, r, app.ch, EMPTY); app.song.setFx2(p, r, app.ch, null, 0); }
     });
   }
   showStatus(`${whole ? 'Pattern' : 'Track'} ${cut ? 'cut' : 'copied'}`);
@@ -169,8 +204,10 @@ function paste(whole) {
   const p = app.pat;
   if (whole ? !app.clipPattern : !app.clipTrack) { showStatus('Nothing copied yet'); return; }
   edit(() => {
-    if (whole) app.song.data.set(app.clipPattern, app.song.cellOffset(p, 0, 0));
-    else app.clipTrack.forEach((c, r) => app.song.setCell(p, r, app.ch, c));
+    if (whole) {
+      app.song.data.set(app.clipPattern.cells, app.song.cellOffset(p, 0, 0));
+      app.song.data.set(app.clipPattern.fx2, app.song.fx2Offset(p, 0, 0));
+    } else app.clipTrack.forEach((c, r) => { app.song.setCell(p, r, app.ch, c); app.song.setFx2(p, r, app.ch, c.f2.fx, c.f2.param); });
   });
   showStatus('Pasted');
 }
@@ -206,8 +243,8 @@ export function trackerKey(e, held, setIns) {
     case 'PageDown': app.row = Math.min(len - 1, app.row + 16); updateCursor(); return true;
     case 'Home': app.row = 0; updateCursor(); return true;
     case 'End': app.row = len - 1; updateCursor(); return true;
-    case 'ArrowLeft': if (--app.col < 0) { app.col = 5; app.ch = (app.ch + 2) % 3; } updateCursor(); return true;
-    case 'ArrowRight': if (++app.col > 5) { app.col = 0; app.ch = (app.ch + 1) % 3; } updateCursor(); return true;
+    case 'ArrowLeft': if (--app.col < 0) { app.col = 8; app.ch = (app.ch + 2) % 3; } updateCursor(); return true;
+    case 'ArrowRight': if (++app.col > 8) { app.col = 0; app.ch = (app.ch + 1) % 3; } updateCursor(); return true;
     case 'Tab': app.ch = (app.ch + (e.shiftKey ? 2 : 1)) % 3; app.col = 0; updateCursor(); return true;
     case 'Delete': clearField(); return true;
     case 'Backspace': shiftTrack(-1); return true;

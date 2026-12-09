@@ -175,7 +175,7 @@ body.dragging-ins, body.dragging-ins * { cursor: grabbing !important; }
 .prow.play { background: var(--row-play); }
 .prow .rn { color: var(--muted); }
 .cell { display: flex; gap: .6ch; }
-.f.n { color: var(--note); } .f.i { color: var(--ins); } .f.v { color: var(--vol); } .f.x { color: var(--fx); } .f.e { color: var(--empty); }
+.f.n { color: var(--note); } .f.i { color: var(--ins); } .f.v { color: var(--vol); } .f.x { color: var(--fx); } .f.x2 { color: var(--fx); filter: hue-rotate(40deg); } .f.e { color: var(--empty); }
 .f.cur { outline: 2px solid var(--cursor); outline-offset: -1px; background: rgba(255, 156, 40, .25); }
 .grid:not(:focus) .f.cur { outline-style: dashed; }
 .hint { font-size: 12px; color: var(--muted); min-height: 2.6em; padding: 6px 2px; }

@@ -13,7 +13,8 @@ function render() {
   setVal('song-name', s.name);
   setVal('song-speed', s.speed);
   setVal('song-rows', s.patlen);
-  const secs = (s.length * s.patlen * s.speed) / (app.hz === 50 ? 50.159 : 59.923);
+  if (document.activeElement !== $('song-groove')) $('song-groove').value = s.groove.join(' ');
+  const secs = (s.length * s.patlen * s.rowTicks) / (app.hz === 50 ? 50.159 : 59.923);
   $('song-info').textContent = `${s.length} positions · ${Math.floor(secs / 60)}:${String(Math.round(secs % 60)).padStart(2, '0')} long`;
   renderInsList();
   renderPatList();
@@ -131,6 +132,23 @@ function numInput(id, key) {
   });
 }
 numInput('song-speed', 'speed');
+
+// groove: ticks per row taking turns, e.g. "8 4" for swing (empty = off)
+$('song-groove').addEventListener('change', (e) => {
+  const list = e.target.value.trim() ? e.target.value.trim().split(/[\s,]+/).map(Number) : [];
+  if (list.some((v) => !Number.isInteger(v) || v < 1 || v > 31) || list.length > 8) {
+    showStatus('Groove: up to 8 numbers from 1 to 31, e.g. 8 4 for swing');
+  } else {
+    edit(() => {
+      const old = app.song.groove.join(' ');
+      app.song.groove = list;
+      return app.song.groove.join(' ') !== old;
+    });
+    if (list.length) showStatus(`Groove ${list.join(' ')}: rows take turns at ${list.join(', ')} frames (an Fxx effect switches back to a plain speed)`);
+  }
+  e.target.value = app.song.groove.join(' ');
+  renderAll();
+});
 numInput('song-rows', 'patlen');
 
 // the song name: typing it is one undo step, not one per letter

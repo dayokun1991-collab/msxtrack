@@ -50,10 +50,11 @@ $('btn-follow').onclick = () => {
 };
 
 const hzRate = () => app.hz;
-function bpm() { return Math.round((hzRate() * 60) / (app.song.speed * 4)); }
+function bpm() { return Math.round((hzRate() * 60) / (app.song.rowTicks * 4)); }
 $('bpm').addEventListener('change', (e) => {
   const want = parseInt(e.target.value, 10);
   if (!want) { renderTransport(); return; }
+  if (app.song.groove.length) { showStatus('This song has a groove: its ticks per row set the tempo (Browser → Song → Groove)'); renderAll(); return; }
   edit(() => { app.song.speed = clamp(Math.round((hzRate() * 60) / (want * 4)), 1, 31); });
   showStatus(`${bpm()} BPM (speed ${app.song.speed}: the MSX plays whole frames per row)`);
 });

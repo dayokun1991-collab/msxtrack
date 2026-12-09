@@ -18,13 +18,36 @@ export const S_ORDERS = 32;
 export const S_INSTR = 160;
 export const SONGBLK = 1696;
 export const PATBASE = SONGBLK;
-export const TOTAL = SONGBLK + MAXPAT * PATSIZE;
+export const BASE_TOTAL = SONGBLK + MAXPAT * PATSIZE;   // what the MSX tracker holds
+
+// ---- extensions (MSXTRACK Studio and the MTKPLAY replayer) ----
+// stored in the .MTK file after the patterns, in an "MTKX" trailer that the
+// cartridge tracker ignores. In memory they follow the patterns:
+export const S_GROOVE = 20;                 // song block: groove length 0-8, then ticks per row
+export const FX2BASE = BASE_TOTAL;          // second effect column: per pattern 64 rows x 3 x (cmd|40h, param)
+export const FX2ROW = 6, FX2SIZE = ROWS * FX2ROW;
+export const NSCC = 5;                      // Konami SCC voices D-H
+export const SCCROW = NSCC * 4, SCCPSIZE = ROWS * SCCROW;
+export const SCCPBASE = FX2BASE + MAXPAT * FX2SIZE;          // SCC patterns
+export const SCCIBASE = SCCPBASE + MAXPAT * SCCPSIZE;        // SCC instruments (16 x 96, slot 0 unused)
+export const NWAVES = 32, WAVESZ = 32;
+export const SCCWBASE = SCCIBASE + NINS * INSSZ;             // SCC waveforms (signed bytes)
+export const NSMP = 16, SMPMAX = 4096;                       // sample drums 1-15, up to 4096 4-bit samples
+export const SMPBASE = SCCWBASE + NWAVES * WAVESZ;           // lengths: 16 x 2 bytes, then 15 x 2048 bytes
+export const SMPDATA = SMPBASE + NSMP * 2;
+export const TOTAL = SMPDATA + NSMP * (SMPMAX / 2);
+// the per-pattern areas: what copying or clearing a pattern must touch
+export const PAT_AREAS = [[PATBASE, PATSIZE], [FX2BASE, FX2SIZE], [SCCPBASE, SCCPSIZE]];
 
 // instrument offsets
 export const I_LEN = 0, I_LOOP = 1, I_SPEED = 2, I_SHAPE = 3, I_EMODE = 4,
-  I_EPERL = 5, I_EPERH = 6, I_NAME = 8, I_STEPS = 16, STEPSZ = 5;
+  I_EPERL = 5, I_EPERH = 6, I_NEXT = 7, I_NAME = 8, I_STEPS = 16, STEPSZ = 5;
+// step flags: 1 tone, 2 noise, 4 hardware envelope, 8 fine pitch (the sweep
+// byte is a fixed offset, not added up). Instrument byte 3 (shape): the high
+// nibble picks a sample drum.
 
 const MAGIC = [77, 83, 88, 84, 82, 75]; // "MSXTRK"
+const XMAGIC = 'MTKX';
 const NAMES = ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'];
 
 export function noteName(n) {
@@ -103,9 +126,39 @@ export class Song {
   }
 
   patternEmpty(p) {
-    const o = PATBASE + p * PATSIZE;
-    for (let i = 0; i < PATSIZE; i++) if (this.data[o + i]) return false;
+    for (const [base, size] of PAT_AREAS) {
+      const o = base + p * size;
+      for (let i = 0; i < size; i++) if (this.data[o + i]) return false;
+    }
     return true;
+  }
+
+  // ---- second effect column ----
+  fx2Offset(pat, row, ch) { return FX2BASE + pat * FX2SIZE + row * FX2ROW + ch * 2; }
+  getFx2(pat, row, ch) {
+    const o = this.fx2Offset(pat, row, ch), d = this.data;
+    return d[o] & 0x40 ? { fx: d[o] & 15, param: d[o + 1] } : { fx: null, param: 0 };
+  }
+  setFx2(pat, row, ch, fx, param) {
+    const o = this.fx2Offset(pat, row, ch);
+    this.data[o] = fx != null ? 0x40 | fx : 0;
+    this.data[o + 1] = fx != null ? param : 0;
+  }
+
+  // average frames per row: the groove's, else the speed
+  get rowTicks() { const g = this.groove; return g.length ? g.reduce((a, b) => a + b, 0) / g.length : this.speed; }
+
+  // ---- groove (swing): ticks per row, taking turns ----
+  get groove() {
+    const d = this.data, n = Math.min(8, d[S_GROOVE]);
+    return Array.from({ length: n }, (_, i) => d[S_GROOVE + 1 + i]);
+  }
+  set groove(list) {
+    const d = this.data;
+    d.fill(0, S_GROOVE, S_GROOVE + 9);
+    const l = list.slice(0, 8).map((v) => clamp(v, 1, 31));
+    d[S_GROOVE] = l.length;
+    l.forEach((v, i) => { d[S_GROOVE + 1 + i] = v; });
   }
 
   usedInSong(p) {
@@ -119,7 +172,10 @@ export class Song {
   }
 
   copyPattern(from, to) {
-    this.data.copyWithin(PATBASE + to * PATSIZE, PATBASE + from * PATSIZE, PATBASE + (from + 1) * PATSIZE);
+    for (const [b, z] of PAT_AREAS) this.data.copyWithin(b + to * z, b + from * z, b + (from + 1) * z);
+  }
+  clearPattern(p) {
+    for (const [b, z] of PAT_AREAS) this.data.fill(0, b + p * z, b + (p + 1) * z);
   }
 
   // highest pattern in use + 1 (what a save stores), like the tracker
@@ -134,6 +190,7 @@ export class Song {
   // in order of first use (same sound, smallest file)
   compacted() {
     const out = new Song(this.data.subarray(0, SONGBLK)), map = new Map();
+    out.data.set(this.data.subarray(SCCIBASE), SCCIBASE);      // SCC instruments, waves, samples
     for (let i = 0; i < this.length; i++) {
       const p = this.order(i);
       if (!map.has(p)) { map.set(p, map.size); out.copyFrom(this, p, map.get(p)); }
@@ -143,7 +200,7 @@ export class Song {
   }
 
   copyFrom(other, from, to) {
-    this.data.set(other.data.subarray(PATBASE + from * PATSIZE, PATBASE + (from + 1) * PATSIZE), PATBASE + to * PATSIZE);
+    for (const [b, z] of PAT_AREAS) this.data.set(other.data.subarray(b + from * z, b + (from + 1) * z), b + to * z);
   }
 
   // ---- instruments ----
@@ -158,13 +215,78 @@ export class Song {
   // ---- files ----
   toMTK() {
     const n = this.usedPatterns();
-    const out = new Uint8Array(8 + SONGBLK + n * PATSIZE);
+    const ext = this.extChunks(n);
+    const extLen = ext.length ? 4 + 8 + ext.reduce((a, c) => a + 8 + c.data.length, 0) : 0;
+    const out = new Uint8Array(8 + SONGBLK + n * PATSIZE + extLen);
     out.set(MAGIC, 0);
     out[6] = 1;
     out[7] = n;
     out.set(this.data.subarray(0, SONGBLK + n * PATSIZE), 8);
+    let o = 8 + SONGBLK + n * PATSIZE;
+    if (ext.length) {
+      for (let i = 0; i < 4; i++) out[o++] = XMAGIC.charCodeAt(i);
+      for (const c of ext) {
+        for (let i = 0; i < 4; i++) out[o++] = c.id.charCodeAt(i);
+        const L = c.data.length;
+        out[o++] = L & 255; out[o++] = (L >> 8) & 255; out[o++] = (L >> 16) & 255; out[o++] = 0;
+        out.set(c.data, o);
+        o += L;
+      }
+      for (const ch of 'END \0\0\0\0') out[o++] = ch.charCodeAt(0);
+    }
     return out;
   }
+
+  // the extension chunks this song needs (none for a plain song)
+  extChunks(n = this.usedPatterns()) {
+    const d = this.data, any = (a, b) => d.subarray(a, b).some((x) => x);
+    const out = [];
+    if (any(FX2BASE, FX2BASE + n * FX2SIZE)) out.push({ id: 'FX2 ', data: d.slice(FX2BASE, FX2BASE + n * FX2SIZE) });
+    if (any(SCCPBASE, SCCPBASE + n * SCCPSIZE)) {
+      out.push({ id: 'SCCI', data: d.slice(SCCIBASE, SCCIBASE + NINS * INSSZ) });
+      out.push({ id: 'SCCW', data: d.slice(SCCWBASE, SCCWBASE + NWAVES * WAVESZ) });
+      out.push({ id: 'SCCP', data: d.slice(SCCPBASE, SCCPBASE + n * SCCPSIZE) });
+    }
+    // samples: count, then per sample its length (2 bytes) and 4-bit data, 2 per byte
+    let last = 0;
+    for (let k = 1; k < NSMP; k++) if (this.sampleLength(k)) last = k;
+    if (last) {
+      const parts = [last];
+      for (let k = 1; k <= last; k++) {
+        const L = this.sampleLength(k);
+        parts.push(L & 255, L >> 8, ...d.subarray(this.sampleOffset(k), this.sampleOffset(k) + ((L + 1) >> 1)));
+      }
+      out.push({ id: 'SMPL', data: Uint8Array.from(parts) });
+    }
+    return out;
+  }
+
+  // ---- sample drums ----
+  sampleLength(k) { return this.data[SMPBASE + k * 2] | (this.data[SMPBASE + k * 2 + 1] << 8); }
+  sampleOffset(k) { return SMPDATA + k * (SMPMAX / 2); }
+  // values 0-15, one per sample
+  getSample(k) {
+    const L = this.sampleLength(k), o = this.sampleOffset(k), out = new Uint8Array(L);
+    for (let i = 0; i < L; i++) out[i] = (this.data[o + (i >> 1)] >> (i & 1 ? 0 : 4)) & 15;
+    return out;
+  }
+  setSample(k, values) {
+    const L = Math.min(SMPMAX, values.length), o = this.sampleOffset(k), d = this.data;
+    d.fill(0, o, o + SMPMAX / 2);
+    for (let i = 0; i < L; i++) d[o + (i >> 1)] |= (values[i] & 15) << (i & 1 ? 0 : 4);
+    d[SMPBASE + k * 2] = L & 255; d[SMPBASE + k * 2 + 1] = L >> 8;
+  }
+
+  // ---- SCC ----
+  sccOffset(pat, row, ch) { return SCCPBASE + pat * SCCPSIZE + row * SCCROW + ch * 4; }
+  getSccCell(pat, row, ch) { return cellAt(this.data, this.sccOffset(pat, row, ch)); }
+  setSccCell(pat, row, ch, c) { putCell(this.data, this.sccOffset(pat, row, ch), c); }
+  sccInsOffset(i) { return SCCIBASE + i * INSSZ; }
+  sccInsName(i) { return readText(this.data, this.sccInsOffset(i) + I_NAME, 8); }
+  waveOffset(w) { return SCCWBASE + w * WAVESZ; }
+  getWave(w) { return Array.from(this.data.subarray(this.waveOffset(w), this.waveOffset(w) + WAVESZ), (b) => (b << 24) >> 24); }
+  setWave(w, vals) { vals.slice(0, WAVESZ).forEach((v, i) => { this.data[this.waveOffset(w) + i] = clamp(v, -128, 127) & 255; }); }
+  usesScc() { return this.data.subarray(SCCPBASE, SCCIBASE).some((x) => x); }
 
   static fromMTK(buf) {
     const b = new Uint8Array(buf);
@@ -174,6 +296,7 @@ export class Song {
     if (n < 1 || n > MAXPAT || b.length < 8 + SONGBLK + n * PATSIZE) throw new Error('The .MTK file is damaged');
     const s = new Song();
     s.data.set(b.subarray(8, 8 + SONGBLK + n * PATSIZE));
+    readExt(s, b, 8 + SONGBLK + n * PATSIZE, n);
     // same safety fixes the tracker applies after loading
     const d = s.data;
     d[S_SPEED] = clamp(d[S_SPEED], 1, 31);
@@ -188,6 +311,45 @@ export class Song {
     }
     return s;
   }
+}
+
+// the "MTKX" trailer after the patterns
+function readExt(s, b, o, n) {
+  if (b.length < o + 4 || String.fromCharCode(...b.subarray(o, o + 4)) !== XMAGIC) return;
+  o += 4;
+  while (o + 8 <= b.length) {
+    const id = String.fromCharCode(...b.subarray(o, o + 4));
+    const L = b[o + 4] | (b[o + 5] << 8) | (b[o + 6] << 16) | (b[o + 7] << 24);
+    o += 8;
+    if (L < 0 || o + L > b.length) throw new Error('The .MTK file is damaged (extension ' + id.trim() + ')');
+    const c = b.subarray(o, o + L), d = s.data;
+    if (id === 'END ') return;
+    if (id === 'FX2 ') d.set(c.subarray(0, Math.min(L, n * FX2SIZE)), FX2BASE);
+    else if (id === 'SCCI') d.set(c.subarray(0, Math.min(L, NINS * INSSZ)), SCCIBASE);
+    else if (id === 'SCCW') d.set(c.subarray(0, Math.min(L, NWAVES * WAVESZ)), SCCWBASE);
+    else if (id === 'SCCP') d.set(c.subarray(0, Math.min(L, n * SCCPSIZE)), SCCPBASE);
+    else if (id === 'SMPL') {
+      let q = 1;
+      for (let k = 1; k <= Math.min(c[0], NSMP - 1) && q + 2 <= L; k++) {
+        const len = Math.min(SMPMAX, c[q] | (c[q + 1] << 8)), bytes = (len + 1) >> 1;
+        d.set(c.subarray(q + 2, q + 2 + bytes), s.sampleOffset(k));
+        d[SMPBASE + k * 2] = len & 255; d[SMPBASE + k * 2 + 1] = len >> 8;
+        q += 2 + ((c[q] | (c[q + 1] << 8)) + 1 >> 1);
+      }
+    }
+    o += L;                       // unknown chunks are skipped
+  }
+}
+
+function cellAt(d, o) {
+  const flags = d[o + 2];
+  return { note: d[o], ins: d[o + 1] >> 4, vol: flags & 0x80 ? d[o + 1] & 15 : null, fx: flags & 0x40 ? flags & 15 : null, param: d[o + 3] };
+}
+function putCell(d, o, c) {
+  d[o] = c.note;
+  d[o + 1] = (c.ins << 4) | (c.vol ?? 0);
+  d[o + 2] = (c.vol != null ? 0x80 : 0) | (c.fx != null ? 0x40 | c.fx : 0);
+  d[o + 3] = c.fx != null ? c.param : 0;
 }
 
 export function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v | 0)); }

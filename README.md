@@ -174,7 +174,7 @@ The format is simple so you can use songs in your own programs:
 | 6 | `"MSXTRK"` |
 | 1 | version (1) |
 | 1 | number of patterns N |
-| 32 | settings: speed, rows per pattern, length, restart, name[16], reserved |
+| 32 | settings: speed, rows per pattern, length, restart, name[16], groove[9], reserved[3] |
 | 128 | order list (pattern numbers) |
 | 1536 | 16 instruments × 96 bytes (slot 0 unused) |
 | N × 768 | patterns: 64 rows × 3 channels × 4 bytes |
@@ -184,8 +184,23 @@ Pattern cell: `note` (0 empty, 1–96 = C-1…B-8, 97 off), `instrument<<4 | vol
 `effect parameter`.
 
 Instrument: `length, loop (FF none), speed, envelope shape, envelope mode,
-period lo, period hi, reserved, name[8]`, then 16 steps of
-`volume, arp, sweep, noise, flags (1 tone, 2 noise, 4 envelope)`.
+period lo, period hi, then-play, name[8]`, then 16 steps of
+`volume, arp, sweep, noise, flags (1 tone, 2 noise, 4 envelope, 8 fine)`.
+
+Groove: a length 0–8 (0 = none, the speed is used) and up to 8 frame counts
+that the rows take turns with. *Then-play* (1–15) chains another instrument:
+its steps follow after the last step, for sounds longer than 16 steps. The
+*fine* flag makes that step's sweep a fixed pitch offset instead of adding
+up. Older songs have zeros there, so they play as before.
+
+**Extensions.** MSXTRACK Studio can add more after the patterns, in an
+`"MTKX"` trailer of chunks: a 4-letter id, a 4-byte length, the data, and an
+`"END "` chunk to finish. The cartridge tracker loads such files (it skips
+the trailer); the MTKPLAY replayer plays them.
+
+| Chunk | Content |
+|-------|---------|
+| `FX2 ` | a second effect column: N × 64 rows × 3 channels × (`effect | 40h`, parameter). It is applied after the cell's note and first effect. |
 
 Tape files are the same bytes followed by a one-byte checksum.
 
@@ -251,12 +266,24 @@ https://dayokun1991-collab.github.io/msxtrack/app/
   instrument, as one undo step. **Sounds from a .MTK file…** lists the
   instruments of another song so you can borrow them the same way, without
   loading that song.
+* **More detail for songs and instruments** (stored as described under
+  *Song file format*; the cartridge tracker plays all but the second effect
+  column):
+  * *Groove* (Browser → Song): frames per row taking turns, e.g. `8 4` for
+    swing. An Fxx effect switches back to a plain speed.
+  * *Second effect column* in the tracker, after the first (the cursor
+    moves into it with →): vibrato and a volume slide on the same row, for
+    example.
+  * *Then play* in the channel settings chains instruments, for sounds
+    longer than 16 steps (the chain and its length are shown).
+  * *F (fine) flag* per step: the sweep value becomes a fixed offset for
+    that step, for pitch changes finer than a semitone.
 * **Sound effect tester** (**SFX** in the toolbar): 8 pads, each an
   instrument, note and voice. Fire them (click, or keys 1–8) over the
   playing song exactly as a game does with the replayer's `mtk_sfx`: the
   effect takes over its voice until its last step, and a looping one plays
   until **Stop effect**. It shows the `ld a,… : call mtk_sfx` line to copy
-  into your game. `test/sfx/sfx_equiv.mjs` checks the web engine's effects
+  into your game. `test/replayer/sfx_equiv.mjs` checks the web engine's effects
   against the Z80 replayer in openMSX, register by register.
 * **Also:** the tracker with the cartridge's keys and effects, undo/redo, and
   autosave in the browser.
@@ -325,7 +352,10 @@ the tracker's own engine, so songs sound exactly as they do in the editor:
 the test suite checks that the replayer and the tracker write identical PSG
 registers frame by frame.
 
-* About 2.3KB of code and tables, plus 175 bytes of RAM wherever you like.
+* About 2.5KB of code and tables, plus 198 bytes of RAM wherever you like.
+* It plays the song extensions too: groove, chained instruments, fine
+  pitch and the second effect column (`test/replayer/ext_equiv.mjs` checks
+  them against the web engine in openMSX).
 * Songs can stay in ROM; the replayer only reads them.
 * One sound-effect voice on top of the music. Any instrument can be a sound
   effect. It takes over one channel and hands it back to the music when it
@@ -333,7 +363,7 @@ registers frame by frame.
 * Every label starts with `mtk_`, so it won't clash with your own names.
 
 ```z80
-MTK_RAM equ 0E000h              ; 175 bytes of RAM for the replayer
+MTK_RAM equ 0E000h              ; 198 bytes of RAM for the replayer
         include "mtkplay.asm"
 
         ld hl,song              ; a .MTK file saved by MSXTRACK

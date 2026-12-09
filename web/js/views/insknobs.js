@@ -25,7 +25,7 @@ const KNOBS = {
   },
   shape: {
     label: 'Shape', min: 0, max: 15, def: 0, title: 'Envelope shape (heard on steps with E on)',
-    get: () => ib(I_SHAPE) & 15, set: (v) => setIb(I_SHAPE, v), text: (v) => SHAPES[v].slice(2, 6),
+    get: () => ib(I_SHAPE) & 15, set: (v) => setIb(I_SHAPE, (ib(I_SHAPE) & 0xf0) | v), text: (v) => SHAPES[v].slice(2, 6),
   },
   emode: {
     label: 'Env pitch', min: 0, max: 4, def: 0, title: 'Envelope speed: fixed (Period knob) or following the note',
@@ -75,6 +75,7 @@ const LANES = [
 ];
 const FLAGS = [
   { bit: 1, label: 'Tone', title: 'Tone on' }, { bit: 2, label: 'Noise', title: 'Noise on' }, { bit: 4, label: 'Env', title: 'Hardware envelope on' },
+  { bit: 8, label: 'Fine', title: 'Fine pitch: the sweep value is a fixed offset on this step (not added up)' },
 ];
 let lane = 0;
 
