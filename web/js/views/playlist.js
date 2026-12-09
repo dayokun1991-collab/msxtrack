@@ -113,7 +113,8 @@ lane.addEventListener('contextmenu', (e) => {
   if (!block) return;
   e.preventDefault();
   if (app.song.length < 2) { showStatus('A song needs at least one position'); return; }
-  edit(() => { app.song.deleteOrder(+block.dataset.i); });
+  const i = +block.dataset.i;
+  edit(() => { if (app.song.deleteOrder(i) && i < app.ord) app.ord--; });
   showStatus('Removed from the playlist');
 });
 

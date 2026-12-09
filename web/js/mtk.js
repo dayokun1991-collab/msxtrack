@@ -65,6 +65,7 @@ export class Song {
     for (let i = ORDMAX - 1; i > pos; i--) o[S_ORDERS + i] = o[S_ORDERS + i - 1];
     o[S_ORDERS + pos] = pat;
     o[S_LEN]++;
+    if (pos <= o[S_LOOP] && pos < o[S_LEN] - 1) o[S_LOOP]++;   // the loop keeps its pattern
     return true;
   }
 
@@ -73,6 +74,7 @@ export class Song {
     const o = this.data;
     for (let i = pos; i < ORDMAX - 1; i++) o[S_ORDERS + i] = o[S_ORDERS + i + 1];
     o[S_LEN]--;
+    if (pos < o[S_LOOP]) o[S_LOOP]--;                         // the loop keeps its pattern
     if (this.loop >= this.length) this.loop = 0;
     return true;
   }

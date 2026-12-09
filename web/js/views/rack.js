@@ -104,9 +104,8 @@ rows.addEventListener('click', (e) => {
     app.ins = ch.ins;
     document.getElementById('tab-roll').click();
   } else if (e.target.closest('.rk-del')) {
-    app.rack.splice(i, 1);
+    edit(() => { app.rack.splice(i, 1); });
     saveUI();
-    render();
     showStatus('Channel removed from the rack; its notes stay in the patterns');
   }
 });
@@ -123,6 +122,7 @@ rows.addEventListener('pointerdown', (e) => {   // hear the channel when its nam
 // a new note for the channel: steps at the old note move with it
 function retune(ch, note) {
   note = clamp(note, 1, 96);
+  if (note === ch.note) return;
   const old = ch.note, p = app.pat, insOf = voiceInstruments(p, ch.voice);
   edit(() => {
     for (let r = 0; r < app.song.patlen; r++) {

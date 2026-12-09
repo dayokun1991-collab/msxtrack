@@ -10,7 +10,8 @@ const CW = 22, RH = 12, KW = 52, NOTES = 96;
 const scroller = $('pr-scroll'), gridCv = $('pr-grid'), keysCv = $('pr-keys');
 const velScroll = $('pr-vel-scroll'), velCv = $('pr-vel');
 const EMPTY = { note: 0, ins: 0, vol: null, fx: null, param: 0 };
-let lastLen = 4, selected = -1, didScroll = false, lastKey = '';
+// the selected note is remembered by its start row, so it survives edits elsewhere
+let lastLen = 4, selRow = -1, didScroll = false, lastKey = '';
 
 const isBlack = (n) => [1, 3, 6, 8, 10].includes((n - 1) % 12);
 const yOf = (n) => (NOTES - n) * RH;
@@ -57,7 +58,10 @@ function place(p, v, row, len, cell) {
   for (let r = row; r < row + len; r++) s.setCell(p, r, v, EMPTY);
   s.setCell(p, row, v, cell);
   const end = row + len;
-  if (end < plen && !s.getCell(p, end, v).note) s.setCell(p, end, v, { ...EMPTY, note: NOTE_OFF });
+  if (end < plen) {                    // a note-off ends it; a volume or effect there stays
+    const e = s.getCell(p, end, v);
+    if (!e.note) s.setCell(p, end, v, { ...e, note: NOTE_OFF });
+  }
 }
 
 // rows free after `row` before the next note starts
@@ -91,7 +95,7 @@ function render() {
   draw();
   drawKeys();
   const key = `${app.pat}:${app.rollVoice}`;
-  if (key !== lastKey) { lastKey = key; didScroll = false; selected = -1; }
+  if (key !== lastKey) { lastKey = key; didScroll = false; selRow = -1; }
   if (!didScroll) {           // start where the notes are
     const ns = voiceNotes(app.pat, app.rollVoice);
     const mid = ns.length ? ns.reduce((a, n) => a + n.note, 0) / ns.length : 49;
@@ -120,7 +124,7 @@ function draw() {
     for (const n of voiceNotes(app.pat, v)) ctx.fillRect(n.row * CW + 1, yOf(n.note) + 1, n.len * CW - 2, RH - 2);
   }
   const notes = voiceNotes(app.pat, app.rollVoice);
-  notes.forEach((n, i) => {
+  notes.forEach((n) => {
     const x = n.row * CW, y = yOf(n.note), nw = n.len * CW;
     ctx.fillStyle = insColor(n.ins || app.ins, 58);
     ctx.globalAlpha = n.vol == null ? 1 : 0.45 + 0.55 * (n.vol / 15);
@@ -128,7 +132,7 @@ function draw() {
     ctx.globalAlpha = 1;
     ctx.fillStyle = 'rgba(0,0,0,.35)';
     ctx.fillRect(x + nw - 4, y + 2, 2, RH - 4);           // resize handle
-    if (i === selected) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, nw - 2, RH - 2); }
+    if (n.row === selRow) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, nw - 2, RH - 2); }
     if (nw > 34) {
       ctx.fillStyle = 'rgba(0,0,0,.75)';
       ctx.font = '9px ui-monospace, monospace';
@@ -206,7 +210,7 @@ gridCv.addEventListener('pointerdown', (e) => {
   let mode, n0;
   if (h.idx >= 0) {
     n0 = h.notes[h.idx];
-    selected = h.idx;
+    selRow = n0.row;
     mode = h.edge ? 'resize' : 'move';
     if (n0.ins) app.ins = n0.ins;
     jam(n0.note, v, 10, n0.ins || app.ins);
@@ -217,7 +221,7 @@ gridCv.addEventListener('pointerdown', (e) => {
     place(p, v, h.row, len, { note: h.note, ins: app.ins, vol: null, fx: null, param: 0 });
     jam(h.note, v, 10);
     songChanged();
-    selected = voiceNotes(p, v).findIndex((n) => n.row === h.row);
+    selRow = h.row;
   }
   const startCol = h.row, startNote = h.note;
   const drawCell = { note: h.note, ins: app.ins, vol: null, fx: null, param: 0 };
@@ -239,9 +243,11 @@ gridCv.addEventListener('pointerdown', (e) => {
       const cell = lift(p, v, n0);
       const row = clamp(n0.row + m.row - startCol, 0, s.patlen - 1);
       const note = clamp(n0.note + m.note - startNote, 1, NOTES);
-      place(p, v, row, n0.len, { ...cell, note });
-      if (note !== n0.last) { n0.last = note; jam(note, v, 6, cell.ins || app.ins); }
-      selected = voiceNotes(p, v).findIndex((n) => n.row === row);
+      // write the instrument out, so the note keeps its sound wherever it lands
+      const ins = cell.ins || n0.ins || app.ins;
+      place(p, v, row, n0.len, { ...cell, ins, note });
+      if (note !== n0.last) { n0.last = note; jam(note, v, 6, ins); }
+      selRow = row;
     }
     songChanged();
     draw();
@@ -268,16 +274,16 @@ function deleteNote(n) {
   lift(app.pat, app.rollVoice, n);
   pushUndo(before);
   songChanged();
-  selected = -1;
+  selRow = -1;
   draw();
   emitChange();
 }
 
 gridCv.addEventListener('keydown', (e) => {
-  if ((e.key === 'Delete' || e.key === 'Backspace') && selected >= 0) {
+  if ((e.key === 'Delete' || e.key === 'Backspace') && selRow >= 0) {
     e.preventDefault();
     e.stopPropagation();
-    const n = voiceNotes(app.pat, app.rollVoice)[selected];
+    const n = voiceNotes(app.pat, app.rollVoice).find((x) => x.row === selRow);
     if (n) deleteNote(n);
   }
 });
@@ -303,8 +309,7 @@ velCv.addEventListener('pointerdown', (e) => {
   const up = () => {
     window.removeEventListener('pointermove', setVel);
     window.removeEventListener('pointerup', up);
-    pushUndo(before);
-    emitChange();
+    if (app.song.data.some((b, i) => b !== before[i])) { pushUndo(before); emitChange(); }
   };
   window.addEventListener('pointermove', setVel);
   window.addEventListener('pointerup', up);
@@ -326,11 +331,11 @@ document.querySelector('.pr-bar .voices').addEventListener('click', (e) => {
   const b = e.target.closest('[data-voice]');
   if (!b) return;
   app.rollVoice = +b.dataset.voice;
-  selected = -1;
+  selRow = -1;
   saveUI();
   render();
   showStatus(`Piano roll: voice ${'ABC'[app.rollVoice]}`);
 });
 
-export function resetRollScroll() { didScroll = false; selected = -1; }
+export function resetRollScroll() { didScroll = false; selRow = -1; }
 registerView({ render, onPos, onInsChanged: render });

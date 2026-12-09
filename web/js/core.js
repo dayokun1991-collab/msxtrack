@@ -37,7 +37,17 @@ const views = [];
 export function registerView(v) { views.push(v); }
 export function renderAll() {
   clampSelection();
+  followPattern();
   for (const v of views) v.render?.();
+}
+
+// in pattern mode, choosing another pattern while it plays loops the new one
+let askedPat = -1;
+function followPattern() {
+  if (app.playing === 2 && app.mode === 'pat' && app.pat !== app.playPat && askedPat < 0) {
+    askedPat = app.pat;
+    audio.cmd({ type: 'playpat', pat: app.pat, row: Math.max(0, app.playRow) });
+  }
 }
 export function emit(name, data) { for (const v of views) v[name]?.(data); }
 
@@ -93,7 +103,12 @@ function onAudioMessage(m) {
         app.pat = app.playPat;
         renderAll();
       }
-    } else if (m.playing === 2) { app.playOrd = -1; app.playPat = m.pat; }
+    } else if (m.playing === 2) {
+      app.playOrd = -1;
+      app.playPat = m.pat;
+      if (m.pat === askedPat) askedPat = -1;   // the pattern asked for is playing
+      followPattern();                          // (or the selection moved on meanwhile)
+    }
     else { app.playOrd = -1; app.playPat = -1; }
     emit('onPos');
   } else if (m.type === 'levels') {
@@ -113,6 +128,8 @@ export function stop() { audio.cmd({ type: 'stop' }); }
 export function togglePlay() { if (app.playing) stop(); else play(); }
 
 export async function jam(note, voice, cut = 0xff, ins = app.ins) {
+  // while the song plays, a held preview would keep sounding over it: keep it short
+  if (app.playing && cut === 0xff) cut = 18;
   await audio.cmd({ type: 'jam', ch: voice, note, iv: ins << 4, fl: 0, par: 0, cut });
 }
 export function jamOff(voice) { audio.send({ type: 'jamoff', ch: voice }); }
@@ -249,14 +266,18 @@ export function deriveRack(song) {
 let saveTimer = 0;
 export function autosave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try {
-      const b = app.song.toMTK();
-      let s = '';
-      for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
-      localStorage.setItem(STORE_KEY, JSON.stringify({ mtk: btoa(s), saved: app.saved }));
-    } catch { /* storage unavailable: nothing to do */ }
-  }, 400);
+  saveTimer = setTimeout(saveNow, 400);
+}
+
+// keep the song in the browser now (also when the page closes)
+export function saveNow() {
+  clearTimeout(saveTimer);
+  try {
+    const b = app.song.toMTK();
+    let s = '';
+    for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+    localStorage.setItem(STORE_KEY, JSON.stringify({ mtk: btoa(s), saved: app.saved }));
+  } catch { /* storage unavailable: nothing to do */ }
 }
 
 export function restoreSong() {

@@ -4,7 +4,7 @@ import { FX } from './hints.js';
 import { renderSong, toWav, toMp3 } from './export.js';
 import {
   app, $, hex, audio, registerView, renderAll, emit, edit, undoRedo, togglePlay, stop, play, jam, jamOff,
-  loadSong, fetchSong, confirmDiscard, restoreSong, restoreUI, saveUI, showStatus, patColor,
+  loadSong, fetchSong, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor,
 } from './core.js';
 import './views/browser.js';
 import './views/playlist.js';
@@ -146,12 +146,12 @@ document.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey, k = e.key;
   const fkeys = { F5: () => $('v-playlist').click(), F6: () => setView('rack'), F7: () => setView('roll'), F8: () => setView('tracker'), F9: () => $('v-mixer').click() };
   if (fkeys[k]) { e.preventDefault(); fkeys[k](); return; }
+  if (mod && (k === 's' || k === 'S')) { e.preventDefault(); saveMTK(); return; }   // also from a text field
   if (isTyping(e.target)) return;
   if (e.target.tagName === 'BUTTON' && (k === 'Enter' || k === ' ')) return;
 
   if (mod && (k === 'z' || k === 'Z')) { e.preventDefault(); undoRedo(e.shiftKey); return; }
   if (mod && (k === 'y' || k === 'Y')) { e.preventDefault(); undoRedo(true); return; }
-  if (mod && (k === 's' || k === 'S')) { e.preventDefault(); saveMTK(); return; }
   if (k === 'Escape') { stop(); return; }
   if (k === ' ' && !mod) { e.preventDefault(); togglePlay(); return; }
   if (!mod && !e.altKey) {
@@ -222,6 +222,7 @@ function download(blob, name) {
 function saveMTK() {
   download(new Blob([app.song.toMTK()], { type: 'application/octet-stream' }), `${fileBase()}.mtk`);
   app.saved = true;
+  saveNow();
   showStatus('Saved as .MTK – it also loads on a real MSX');
 }
 $('btn-save').onclick = saveMTK;
@@ -240,7 +241,9 @@ $('exp-go').addEventListener('click', async (e) => {
     const onProgress = (v) => { prog.value = v; };
     const audioData = await renderSong(app.song.data, {
       hz: app.hz, loops: +$('exp-loops').value, fade: $('exp-fade').checked,
-      mix: $('exp-mixer').checked ? app.mixer : null, onProgress,
+      // the mixer as you hear it: muted (or not soloed) voices are silent
+      mix: $('exp-mixer').checked ? { gain: app.mixer.gain.map((g, v) => (app.mute[v] ? 0 : g)), pan: app.mixer.pan } : null,
+      onProgress,
     });
     let blob;
     if (fmt === 'mp3') {
@@ -261,7 +264,7 @@ $('exp-go').addEventListener('click', async (e) => {
 $('btn-help').onclick = () => $('dlg-help').showModal();
 $('help-fx').innerHTML = `<tr><th colspan="2">Effects (tracker)</th></tr>${FX.map(([c, n, d]) => `<tr><th>${c}</th><td><b>${n}</b> – ${d}</td></tr>`).join('')}`;
 
-window.addEventListener('beforeunload', () => saveUI());
+window.addEventListener('beforeunload', () => { saveUI(); saveNow(); });
 
 // ---------------------------------------------------------------------------
 // start: the song and windows from last time, or the demo

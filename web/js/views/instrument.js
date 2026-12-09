@@ -1,5 +1,5 @@
 // Channel settings: the instrument / sound-effect editor.
-import { STEPS, clamp, I_LEN, I_LOOP, I_SPEED, I_SHAPE, I_EMODE, I_EPERL, I_EPERH } from '../mtk.js';
+import { STEPS, clamp, I_LEN, I_LOOP, I_SPEED, I_SHAPE, I_EMODE, I_EPERL, I_EPERH, INSSZ } from '../mtk.js';
 import { SHAPES } from '../hints.js';
 import {
   app, $, hex, edit, registerView, renderAll, emit, songChanged, pushUndo, showStatus, setVal, jam, jamOff, insColor,
@@ -79,13 +79,22 @@ function onLevels(m) {
 }
 
 // instrument edits redraw this window and the names elsewhere
+// (a change that changes nothing makes no undo step)
 function insEdit(fn, steps = true) {
-  edit(fn, false);
-  if (steps) renderSteps();
+  const o = app.song.insOffset(app.ins), before = app.song.data.slice(o, o + INSSZ);
+  edit(() => { fn(); return app.song.data.subarray(o, o + INSSZ).some((b, i) => b !== before[i]); }, false);
+  if (steps) render();   // shows the value kept (clamped)
   emit('onInsChanged');
 }
 
-$('ins-name').addEventListener('input', (e) => insEdit(() => { app.song.setInsName(app.ins, e.target.value); }, false));
+// the name: typing it is one undo step, not one per letter
+let nameBefore = null;
+$('ins-name').addEventListener('focus', () => { nameBefore = app.song.data.slice(); });
+$('ins-name').addEventListener('input', (e) => { app.song.setInsName(app.ins, e.target.value); songChanged(); emit('onInsChanged'); });
+$('ins-name').addEventListener('blur', () => {
+  if (nameBefore && nameBefore.some((b, i) => b !== app.song.data[i])) pushUndo(nameBefore);
+  nameBefore = null;
+});
 $('ins-len').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_LEN, clamp(+e.target.value, 1, 16)); }));
 $('ins-speed').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_SPEED, clamp(+e.target.value, 1, 63)); }));
 $('ins-loop').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_LOOP, +e.target.value); }));

@@ -241,8 +241,14 @@ module in `js/views/`: `playlist`, `rack`, `pianoroll`, `tracker`,
 
 Run it locally with any static web server, e.g.
 `cd web && python3 -m http.server`, then open http://localhost:8000/.
-`test/web/run_web_tests.sh` runs the engine comparison and a browser test of
-every window (the browser test needs Node's `playwright` package).
+`test/web/run_web_tests.sh` runs the engine comparison and two browser tests
+(they need Node's `playwright` package). `ui_smoke.cjs` tests every window.
+`ui_full.cjs` tests the windows in combination: edits seen across windows,
+editing while it plays, undo/redo across windows, the limits (64 patterns,
+128 positions, 1-64 steps), keyboard focus, reload, and every export option.
+It ends with a seeded run of 400 random actions that checks the song stays
+valid and that undo gets back to the start
+(`node test/web/ui_full.cjs <url> <seed>` to try another seed).
 
 ## Using songs in games: the MTKPLAY replayer
 

@@ -2,7 +2,7 @@
 import { MAXPAT } from '../mtk.js';
 import {
   app, $, hex, edit, registerView, renderAll, setVal, insColor, patColor, jam, jamOff,
-  loadSong, fetchSong, confirmDiscard, showStatus,
+  loadSong, fetchSong, confirmDiscard, showStatus, songChanged, pushUndo,
 } from '../core.js';
 import { setIns } from './instrument.js';
 import { setChannelIns, addChannel } from './rack.js';
@@ -118,15 +118,26 @@ document.querySelector('.songs-list').addEventListener('click', async (e) => {
   try { loadSong(await fetchSong(b.dataset.song), `${b.textContent} loaded`); } catch (err) { showStatus(err.message); }
 });
 
-function numInput(id, fn) {
-  $(id).addEventListener('change', (e) => {
-    const v = parseInt(e.target.value, 10);
-    if (Number.isNaN(v)) { renderAll(); return; }
-    edit(() => fn(v));
+// a number field: one undo step per real change, and it shows the value kept
+function numInput(id, key) {
+  const el = $(id);
+  el.addEventListener('change', () => {
+    const v = parseInt(el.value, 10);
+    if (!Number.isNaN(v)) edit(() => { const old = app.song[key]; app.song[key] = v; return app.song[key] !== old; }, false);
+    el.value = app.song[key];
+    renderAll();
   });
 }
-$('song-name').addEventListener('input', (e) => edit(() => { app.song.name = e.target.value; }, false));
-numInput('song-speed', (v) => { app.song.speed = v; });
-numInput('song-rows', (v) => { app.song.patlen = v; });
+numInput('song-speed', 'speed');
+numInput('song-rows', 'patlen');
+
+// the song name: typing it is one undo step, not one per letter
+let nameBefore = null;
+$('song-name').addEventListener('focus', () => { nameBefore = app.song.data.slice(); });
+$('song-name').addEventListener('input', (e) => { app.song.name = e.target.value; songChanged(); });
+$('song-name').addEventListener('blur', () => {
+  if (nameBefore && nameBefore.some((b, i) => b !== app.song.data[i])) { pushUndo(nameBefore); renderAll(); }
+  nameBefore = null;
+});
 
 registerView({ render, onInsChanged: renderInsList });
