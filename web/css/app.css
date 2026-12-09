@@ -176,6 +176,39 @@ body.dragging-ins, body.dragging-ins * { cursor: grabbing !important; }
 .piano .down { background: var(--accent) !important; color: var(--accent-ink) !important; }
 
 /* channel settings */
+.instr .wtitle .ins-ui { margin-left: auto; }
+.ins-namef { margin-bottom: 6px; }
+/* knobs style */
+.knobs { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 6px; padding: 8px 8px 6px; margin: 0 0 6px;
+         background: linear-gradient(#30363c, #272c31); border: 1px solid var(--edge); border-radius: 6px; position: relative; }
+.kn-group { position: absolute; top: 3px; left: 8px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.knob { width: 64px; display: flex; flex-direction: column; align-items: center; padding-top: 12px; cursor: ns-resize; touch-action: none;
+        user-select: none; border-radius: 6px; outline: none; }
+.knob:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.knob svg { width: 46px; height: 46px; overflow: visible; }
+.kn-track { fill: none; stroke: #15181b; stroke-width: 4; stroke-linecap: round; }
+.kn-arc { fill: none; stroke: var(--ins, var(--accent)); stroke-width: 4; stroke-linecap: round; filter: drop-shadow(0 0 3px var(--ins, var(--accent))); }
+.kn-cap { fill: #4a535c; stroke: #15181b; stroke-width: 1.5; }
+.knob.turning .kn-cap, .knob:hover .kn-cap { fill: #56606a; }
+.kn-ptr { stroke: #f2f4f6; stroke-width: 2.6; stroke-linecap: round; }
+.kn-val { font: 11px var(--mono); color: var(--ink); margin-top: 1px; white-space: nowrap; }
+.kn-lab { font-size: 10.5px; color: var(--muted); }
+.lane-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0; }
+.lane, .leds { display: grid; grid-template-columns: 3em repeat(16, minmax(15px, 1fr)); gap: 2px; font: 10.5px var(--mono); }
+.lane .hd { text-align: center; color: var(--muted); }
+.lane .hd.loop { color: var(--accent); }
+.lane .hd.now { color: var(--play); font-weight: 700; }
+.lane .off, .leds .off { opacity: .35; }
+.ks-scale { display: flex; flex-direction: column; justify-content: space-between; height: 110px; color: var(--muted); font-size: 9.5px; text-align: right; padding-right: 3px; }
+.ks-scale b { font-weight: 400; }
+.ks { height: 110px; position: relative; background: #1b1f23; border: 1px solid var(--edge); border-radius: 3px; cursor: ns-resize; touch-action: none; }
+.ks.signed::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dashed #4a535c; }
+.ks i { position: absolute; left: 2px; right: 2px; border-radius: 2px; background: linear-gradient(var(--ins, var(--accent)), color-mix(in srgb, var(--ins, var(--accent)) 55%, #000)); }
+.ks span { position: absolute; bottom: 1px; left: 0; right: 0; text-align: center; font-size: 9px; color: var(--ink); text-shadow: 0 0 2px #000; pointer-events: none; }
+.leds { margin-top: 6px; align-items: center; }
+.leds .lab { color: var(--muted); font: 10.5px system-ui, sans-serif; }
+.led { height: 16px; padding: 0; border-radius: 8px; background: #1b1f23; border: 1px solid var(--edge); }
+.led[aria-pressed="true"] { background: var(--ins, var(--accent)); box-shadow: 0 0 6px var(--ins, var(--accent)); }
 .steps { display: grid; grid-template-columns: 2.6em repeat(16, minmax(17px, 1fr)); gap: 2px; font: 11px var(--mono); margin: 6px 0; overflow-x: auto; }
 .steps .lab { color: var(--muted); align-self: center; }
 .steps .hd { text-align: center; color: var(--muted); }

@@ -220,6 +220,31 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   await page.click('.mx-strip[data-v="1"] .mx-solo');
   check('solo mutes the other voices', JSON.stringify(await ev(() => window.msxtrack.app.mute)) === '[true,false,true]');
 
+  // ---- channel settings: the knobs style ----
+  await page.locator('#ins-list button[data-i="2"]').click();
+  await page.click('.ins-ui [data-ui="knobs"]');
+  check('Knobs switches the channel settings to knobs and sliders', await page.isVisible('#ins-knobs') && !(await page.isVisible('#ins-classic')));
+  const insB = (k) => ev((k) => window.msxtrack.app.song.insByte(2, k), k);
+  const sp0 = await insB(2), uK = await ev(() => window.msxtrack.app.undo.length);
+  const kb = await page.locator('.knob[data-k="speed"]').boundingBox();
+  await page.mouse.move(kb.x + 32, kb.y + 30); await page.mouse.down();
+  await page.mouse.move(kb.x + 32, kb.y - 10, { steps: 8 }); await page.mouse.up();
+  check('dragging a knob up turns the value up, as one undo step', (await insB(2)) > sp0 && (await ev(() => window.msxtrack.app.undo.length)) === uK + 1, `${sp0} -> ${await insB(2)}`);
+  await page.locator('#kn-lanes [data-lane="0"]').click();
+  const k0 = await page.locator('#kn-lane .ks[data-step="0"]').boundingBox();
+  const k3 = await page.locator('#kn-lane .ks[data-step="3"]').boundingBox();
+  await page.mouse.move(k0.x + 5, k0.y + k0.height - 3); await page.mouse.down();
+  await page.mouse.move(k3.x + 5, k3.y + k3.height - 3, { steps: 6 }); await page.mouse.up();
+  const vols = await ev(() => [0, 1, 2, 3].map((k) => window.msxtrack.app.song.stepByte(2, k, 0) & 15));
+  check('dragging across the volume sliders draws the steps', vols.every((v) => v === 0), vols.join(','));
+  await page.locator('#kn-leds .led[data-step="1"][data-bit="2"]').click();
+  check('an LED toggles noise on a step', ((await ev(() => window.msxtrack.app.song.stepByte(2, 1, 4))) & 2) === 2);
+  await page.click('.ins-ui [data-ui="classic"]');
+  check('Classic shows the same instrument', +(await page.inputValue('#ins-speed')) === (await insB(2)));
+  for (let i = 0; i < 4; i++) await page.click('#btn-undo');
+  check('undo puts the instrument back', (await insB(2)) === sp0);
+  await page.click('.ins-ui [data-ui="knobs"]');
+
   check('no errors in the page', errors.length === 0, errors.join(' | '));
   await page.screenshot({ path: path.join(outDir, 'ui_test.png') });
   await browser.close();

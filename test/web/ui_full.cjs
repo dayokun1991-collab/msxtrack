@@ -335,6 +335,10 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   const R = (n) => { rnd = (rnd * 1103515245 + 12345) & 0x7fffffff; return rnd % n; };
   const keys = ['q', 'w', 'e', 'r', 't', 'y', 'u', 'z', 's', 'x', '1', '5', 'a', 'Delete', 'Insert', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageDown', 'Tab', '[', ']', '.', '`', 'Enter', '0', 'F'];
   const actions = [
+    async () => { await page.click(`.ins-ui [data-ui="${R(3) ? 'knobs' : 'classic'}"]`); },
+    async () => { const kn = page.locator('.knob'); const n = await kn.count(); if (n && await kn.first().isVisible()) { const bb = await kn.nth(R(n)).boundingBox(); await page.mouse.move(bb.x + 30, bb.y + 30); await page.mouse.down(); await page.mouse.move(bb.x + 30, bb.y + 30 - (R(200) - 100), { steps: 4 }); await page.mouse.up(); } },
+    async () => { const ks = page.locator('#kn-lane .ks'); const n = await ks.count(); if (n && await ks.first().isVisible()) { await page.locator(`#kn-lanes [data-lane="${R(4)}"]`).click(); const a = await ks.nth(R(n)).boundingBox(); const z = await ks.nth(R(n)).boundingBox(); await page.mouse.move(a.x + 4, a.y + R(100)); await page.mouse.down(); await page.mouse.move(z.x + 4, z.y + R(100), { steps: 5 }); await page.mouse.up(); } },
+    async () => { const l = page.locator('#kn-leds .led'); const n = await l.count(); if (n && await l.first().isVisible()) await l.nth(R(n)).click(); },
     async () => { await view(['rack', 'roll', 'tracker'][R(3)]); },
     async () => { await page.click('#v-playlist'); },
     async () => { const s = page.locator('.rk-row .st'); const n = await s.count(); if (n) await s.nth(R(n)).click({ force: true }); },

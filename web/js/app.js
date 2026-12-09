@@ -11,7 +11,7 @@ import './views/playlist.js';
 import './views/rack.js';
 import { onRollEdit } from './views/pianoroll.js';
 import { trackerKey, noteFromCode, buildPiano, grid, updateHint } from './views/tracker.js';
-import { setIns } from './views/instrument.js';
+import { setIns, setInsUi } from './views/instrument.js';
 import './views/mixer.js';
 
 // ---------------------------------------------------------------------------
@@ -284,6 +284,7 @@ window.addEventListener('beforeunload', () => { saveUI(); saveNow(); });
   app.saved = saved;
   setMode(app.mode);
   setView(ui?.view && ['rack', 'roll', 'tracker'].includes(ui.view) ? ui.view : 'rack');
+  setInsUi(ui?.insUi);
   // the audio can only start after a click or key press
   const unlock = () => { audio.ensure().then(() => audio.ctx.resume()); };
   window.addEventListener('pointerdown', unlock, { once: true });

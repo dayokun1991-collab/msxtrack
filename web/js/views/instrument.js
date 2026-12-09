@@ -2,8 +2,9 @@
 import { STEPS, clamp, I_LEN, I_LOOP, I_SPEED, I_SHAPE, I_EMODE, I_EPERL, I_EPERH, INSSZ } from '../mtk.js';
 import { SHAPES } from '../hints.js';
 import {
-  app, $, hex, edit, registerView, renderAll, emit, songChanged, pushUndo, showStatus, setVal, jam, jamOff, insColor,
+  app, $, hex, edit, registerView, renderAll, emit, songChanged, pushUndo, showStatus, setVal, jam, jamOff, insColor, saveUI,
 } from '../core.js';
+import { renderKnobs } from './insknobs.js';
 
 const STEP_ROWS = [
   { key: 1, label: 'ARP', min: -96, max: 96, signed: true, title: 'Semitones added to the note' },
@@ -17,11 +18,27 @@ export function setIns(i) {
   renderAll();
 }
 
+// two editor styles for the same instrument: classic (numbers) or knobs
+export function setInsUi(ui) {
+  app.insUi = ui === 'knobs' ? 'knobs' : 'classic';
+  document.querySelectorAll('.ins-ui [data-ui]').forEach((b) => b.setAttribute('aria-checked', b.dataset.ui === app.insUi));
+  $('ins-classic').hidden = app.insUi !== 'classic';
+  $('ins-knobs').hidden = app.insUi !== 'knobs';
+  render();
+}
+document.querySelector('.ins-ui').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-ui]');
+  if (!b) return;
+  setInsUi(b.dataset.ui);
+  saveUI();
+});
+
 function render() {
   const s = app.song, i = app.ins;
   $('ins-title').textContent = `${hex(i, 1)} ${s.insName(i)}`;
   $('ins-title').style.color = insColor(i);
   setVal('ins-name', s.insName(i));
+  if (app.insUi === 'knobs') { renderKnobs(); markStep(app.shownStep); return; }
   setVal('ins-len', s.insByte(i, I_LEN));
   setVal('ins-speed', s.insByte(i, I_SPEED));
   setVal('ins-eper', s.insByte(i, I_EPERL) | (s.insByte(i, I_EPERH) << 8));
@@ -69,7 +86,7 @@ function renderSteps() {
 }
 
 function markStep(step) {
-  document.querySelectorAll('#steps .hd').forEach((el) => el.classList.toggle('now', +el.dataset.hd === step));
+  document.querySelectorAll('.ins-edit .hd').forEach((el) => el.classList.toggle('now', +el.dataset.hd === step));
 }
 
 function onLevels(m) {

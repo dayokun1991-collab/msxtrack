@@ -160,10 +160,16 @@
 
   <!-- channel settings -->
   <aside class="win instr" aria-labelledby="ins-h">
-    <h2 class="wtitle" id="ins-h">Channel settings – <span id="ins-title"></span></h2>
+    <div class="wtitle"><h2 id="ins-h">Channel settings – <span id="ins-title"></span></h2>
+      <div class="voices ins-ui" role="radiogroup" aria-label="Editor style">
+        <button role="radio" data-ui="classic" aria-checked="true" title="Numbers and lists">Classic</button>
+        <button role="radio" data-ui="knobs" aria-checked="false" title="Knobs and sliders">Knobs</button>
+      </div>
+    </div>
     <div class="wbody ins-edit">
+      <label class="field wide ins-namef">Name <input id="ins-name" maxlength="8" spellcheck="false"></label>
+      <div id="ins-classic">
       <div class="fields">
-        <label class="field wide">Name <input id="ins-name" maxlength="8" spellcheck="false"></label>
         <label class="field">Steps <input id="ins-len" type="number" min="1" max="16"></label>
         <label class="field">Loop <select id="ins-loop"></select></label>
         <label class="field">Speed <input id="ins-speed" type="number" min="1" max="63" title="Frames per step"></label>
@@ -177,12 +183,25 @@
         <label class="field">Period <input id="ins-eper" type="number" min="0" max="65535"></label>
       </div>
       <div class="steps" id="steps"></div>
+      <p class="note">Drag the volume bars. Values: click and type, or use the mouse wheel.</p>
+      </div>
+      <div id="ins-knobs" hidden>
+        <div class="knobs" id="kn-sound" aria-label="Sound"></div>
+        <div class="knobs env" id="kn-env" aria-label="Hardware envelope"></div>
+        <div class="lane-head">
+          <div class="voices" role="radiogroup" aria-label="Step lane" id="kn-lanes"></div>
+          <span class="whint" id="kn-lane-hint"></span>
+        </div>
+        <div class="lane" id="kn-lane"></div>
+        <div class="leds" id="kn-leds"></div>
+        <p class="note">Knobs: drag up or down (Shift: fine), mouse wheel or arrow keys; double-click resets.
+          Sliders: drag across the steps; double-click resets a step.</p>
+      </div>
       <div class="btnrow">
         <button id="ins-test" class="play" title="Hold to hear the instrument (or play the piano keys)">▶ Test</button>
         <button id="ins-copy">Copy</button>
         <button id="ins-paste">Paste</button>
       </div>
-      <p class="note">Drag the volume bars. Values: click and type, or use the mouse wheel.</p>
     </div>
   </aside>
 </main>

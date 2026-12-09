@@ -30,6 +30,7 @@ export const app = {
   saved: true,
   clipTrack: null, clipPattern: null, clipIns: null,
   shownStep: -1,
+  insUi: 'classic',      // channel settings style: 'classic' or 'knobs'
 };
 
 // ---- windows register here to be redrawn ----
@@ -295,7 +296,7 @@ export function restoreSong() {
 export function saveUI() {
   try {
     localStorage.setItem(UI_KEY, JSON.stringify({
-      rack: app.rack, mixer: app.mixer, view: app.view, mode: app.mode, rollVoice: app.rollVoice,
+      rack: app.rack, mixer: app.mixer, view: app.view, mode: app.mode, rollVoice: app.rollVoice, insUi: app.insUi,
     }));
   } catch { /* storage unavailable */ }
 }

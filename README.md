@@ -223,8 +223,16 @@ https://dayokun1991-collab.github.io/msxtrack/app/
 * **Mixer:** volume, panning, mute and solo per voice, with level meters.
   The settings are stored in the browser and used by exports (in stereo). A
   real MSX is mono, so the `.MTK` file does not store them.
-* **Also:** channel settings (the instrument editor), the tracker with the
-  cartridge's keys and effects, undo/redo, and autosave in the browser.
+* **Channel settings** (the instrument editor) come in two styles; switch
+  with the **Classic / Knobs** buttons in its title bar (remembered):
+  * *Classic*: number fields, lists and a grid of step values.
+  * *Knobs*: turning knobs for steps, loop, speed and the hardware envelope
+    (drag up or down, Shift for fine, wheel or arrow keys, double-click to
+    reset), a lane of step sliders for volume, pitch, sweep or noise (drag
+    across them to draw), and LED buttons for tone, noise and envelope per
+    step. Both edit the same instrument.
+* **Also:** the tracker with the cartridge's keys and effects, undo/redo, and
+  autosave in the browser.
 * **Same sound as on a real MSX.** `web/js/engine.js` is a line-by-line port
   of the cartridge's replay engine. The tests check that it writes exactly
   the same sound-chip registers as the Z80 code, frame by frame (reference
