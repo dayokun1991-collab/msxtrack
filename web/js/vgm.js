@@ -2,7 +2,7 @@
 // the standard VGM 1.61 format (AY-3-8910) that chiptune players and
 // archives use. The song is played twice: the first pass is the intro and
 // the second pass, from the song's loop point, is what players loop.
-import { Engine } from './engine.js';
+import { Engine, burstTimes } from './engine.js';
 import { S_LEN, S_LOOP } from './mtk.js';
 
 export const VGM_RATE = 44100;
@@ -25,7 +25,9 @@ export function playFrames(songData) {
     const before = wraps;
     const trig = e.frame();
     if (wraps !== before) { wrapAt.push(frames.length); if (wrapAt.length === 2) break; }
-    frames.push({ regs: Uint8Array.from(e.reg.slice(0, 14)), r13: !!trig });
+    const f = { regs: Uint8Array.from(e.reg.slice(0, 14)), r13: !!trig, burst: e.burst };
+    if (e.burst) f.regs[8 + e.burst.ch] = e.burst.pre;    // the samples follow in the frame
+    frames.push(f);
   }
   // a song that never loops: it all plays once, no loop
   return { frames, loopStart: wrapAt.length === 2 ? wrapAt[0] : -1 };
@@ -74,7 +76,16 @@ export function makeVgm(songData, { hz = 60, title = '', date = '' } = {}) {
     acc += perFrame;
     const n = Math.floor(acc);
     acc -= n;
-    wait(n);
+    let done = 0;
+    if (f.burst) {                              // sample drums: every write at its time
+      const t = burstTimes(f.burst.vals.length), reg = 8 + f.burst.ch;
+      f.burst.vals.forEach((v, k) => {
+        const at = Math.min(n, Math.round(t[k] * VGM_RATE));
+        wait(at - done); done = at;
+        if (v !== last[reg]) { cmd.push(0xa0, reg, v); last[reg] = v; }
+      });
+    }
+    wait(n - done);
     total += n;
   });
   cmd.push(0x66);

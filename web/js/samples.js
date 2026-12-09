@@ -1,0 +1,62 @@
+// Sample drums: sounds played through a PSG volume register (4-bit levels,
+// 128 samples a frame = 7680 Hz on a 60 Hz MSX). A built-in drum kit made
+// here, and conversion of any audio (e.g. a WAV file) to the PSG levels.
+import { SMPMAX } from './mtk.js';
+
+export const SMP_PER_FRAME = 128;
+export const SMP_RATE = SMP_PER_FRAME * 59.923;      // samples a second at 60 Hz
+// measured AY-3-8910 output for volume 0-15 (as in psg.js)
+const LEVELS = [0, 0.0137, 0.0205, 0.0291, 0.0423, 0.0618, 0.0847, 0.1369,
+  0.1691, 0.2647, 0.3527, 0.4499, 0.5704, 0.6873, 0.8482, 1.0];
+
+// audio in -1..1 at SMP_RATE -> PSG levels 0-15 (the chip's output can only
+// go up from 0, so the wave is centred on the middle of the range, with
+// error feedback to keep the quiet parts)
+export function toLevels(x, gain = 1) {
+  const n = Math.min(SMPMAX, x.length), out = new Uint8Array(n);
+  let peak = 1e-9;
+  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(x[i]));
+  let err = 0;
+  for (let i = 0; i < n; i++) {
+    const want = Math.max(0, Math.min(1, 0.5 + 0.5 * gain * x[i] / peak + err));
+    let best = 0;
+    for (let v = 1; v < 16; v++) if (Math.abs(LEVELS[v] - want) < Math.abs(LEVELS[best] - want)) best = v;
+    err = (want - LEVELS[best]) * 0.5;
+    out[i] = best;
+  }
+  // fade out so the end does not click
+  for (let i = Math.max(0, n - 24), k = 24; i < n; i++, k--) out[i] = Math.min(out[i], Math.round(8 * k / 24));
+  return out;
+}
+
+// resample audio (linear) from its rate to SMP_RATE
+export function resample(data, rate) {
+  const n = Math.min(SMPMAX, Math.floor(data.length * SMP_RATE / rate)), out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i * rate / SMP_RATE, k = Math.floor(t), f = t - k;
+    out[i] = (data[k] || 0) * (1 - f) + (data[k + 1] || 0) * f;
+  }
+  return out;
+}
+
+// levels back to audio (for drawing and previews)
+export const levelToAudio = (v) => LEVELS[v & 15] * 2 - 1;
+
+// ---- the built-in kit ----
+function noise(seed) { let s = seed; return () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return (s / 0x3fffffff) - 1; }; }
+function synth(len, f) { const x = new Float32Array(Math.round(len * SMP_RATE)); for (let i = 0; i < x.length; i++) x[i] = f(i / SMP_RATE, i); return x; }
+
+export const KIT = [
+  { name: 'KICK', make: () => { let ph = 0; return synth(0.22, (t) => { ph += 2 * Math.PI * (45 + 160 * Math.exp(-t * 30)) / SMP_RATE; return Math.sin(ph) * Math.exp(-t * 14); }); } },
+  { name: 'SNARE', make: () => { const r = noise(7); let ph = 0; return synth(0.2, (t) => { ph += 2 * Math.PI * 190 / SMP_RATE; return (0.55 * r() * Math.exp(-t * 16) + 0.5 * Math.sin(ph) * Math.exp(-t * 30)); }); } },
+  { name: 'CLAP', make: () => { const r = noise(3); return synth(0.18, (t) => r() * (t < 0.03 ? (Math.floor(t * 100) % 2 ? 0.4 : 1) : Math.exp(-(t - 0.03) * 22))); } },
+  { name: 'HIHAT', make: () => { const r = noise(11); let last = 0; return synth(0.06, (t) => { const n = r(); const y = n - last; last = n; return y * Math.exp(-t * 60); }); } },
+  { name: 'OPENHAT', make: () => { const r = noise(13); let last = 0; return synth(0.3, (t) => { const n = r(); const y = n - last; last = n; return y * Math.exp(-t * 9); }); } },
+  { name: 'TOM', make: () => { let ph = 0; return synth(0.3, (t) => { ph += 2 * Math.PI * (90 + 70 * Math.exp(-t * 12)) / SMP_RATE; return Math.sin(ph) * Math.exp(-t * 9); }); } },
+  { name: 'RIM', make: () => { let ph = 0; return synth(0.05, (t) => { ph += 2 * Math.PI * 800 / SMP_RATE; return Math.sign(Math.sin(ph)) * Math.exp(-t * 70); }); } },
+  { name: 'CRASH', make: () => { const r = noise(5); let last = 0; return synth(0.53, (t) => { const n = r(); const y = (n - last) * 0.6 + n * 0.4; last = n; return y * Math.exp(-t * 4.5); }); } },
+  { name: 'COWBELL', make: () => { let a = 0, b = 0; return synth(0.2, (t) => { a += 2 * Math.PI * 560 / SMP_RATE; b += 2 * Math.PI * 845 / SMP_RATE; return (Math.sign(Math.sin(a)) + Math.sign(Math.sin(b))) * 0.5 * Math.exp(-t * 18); }); } },
+  { name: 'VOX HEY', make: () => { const r = noise(17); let ph = 0; return synth(0.25, (t) => { ph += 2 * Math.PI * (220 - 60 * t) / SMP_RATE; const f = Math.sin(ph) + 0.6 * Math.sin(ph * 3.1) + 0.4 * Math.sin(ph * 5.2); return (f * 0.5 + 0.15 * r()) * Math.min(1, t * 40) * Math.exp(-t * 6); }); } },
+];
+
+export function kitSample(k) { return toLevels(KIT[k].make()); }

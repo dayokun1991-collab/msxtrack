@@ -710,11 +710,11 @@ mtk_smp_ix:                     ; IX = the sample's channel
         ld a,(mtk_SMP_CH)
         or a
         ret z
-        ld de,32
-        ld b,a
+        ld de,32                ; (keeps B)
 mtk_smp_ix1:
         add ix,de
-        djnz mtk_smp_ix1
+        dec a
+        jr nz,mtk_smp_ix1
         ret
 
 mtk_smp_hold:

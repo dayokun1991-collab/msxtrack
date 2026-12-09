@@ -1,10 +1,11 @@
 // Channel settings: the instrument / sound-effect editor.
-import { STEPS, clamp, I_LEN, I_LOOP, I_SPEED, I_SHAPE, I_EMODE, I_EPERL, I_EPERH, I_NEXT, INSSZ } from '../mtk.js';
+import { NSMP, SMPMAX, STEPS, clamp, I_LEN, I_LOOP, I_SPEED, I_SHAPE, I_EMODE, I_EPERL, I_EPERH, I_NEXT, INSSZ } from '../mtk.js';
 import { SHAPES } from '../hints.js';
 import {
   app, $, hex, edit, registerView, renderAll, emit, songChanged, pushUndo, showStatus, setVal, jam, jamOff, insColor, saveUI,
 } from '../core.js';
 import { renderKnobs } from './insknobs.js';
+import { KIT, kitSample, toLevels, resample, levelToAudio, SMP_RATE } from '../samples.js';
 
 const STEP_ROWS = [
   { key: 1, label: 'ARP', min: -96, max: 96, signed: true, title: 'Semitones added to the note' },
@@ -40,6 +41,7 @@ function render() {
   $('ins-title').style.color = insColor(i);
   setVal('ins-name', s.insName(i));
   renderNext();
+  renderSample();
   if (app.insUi === 'knobs') { renderKnobs(); markStep(app.shownStep); return; }
   setVal('ins-len', s.insByte(i, I_LEN));
   setVal('ins-speed', s.insByte(i, I_SPEED));
@@ -71,6 +73,55 @@ function renderNext() {
   $('ins-chain').textContent = seen.length > 1
     ? `${seen.map((k) => hex(k, 1)).join(' → ')}${n ? ` → ${hex(n, 1)} …` : ''}: ${total} steps${n ? ', then round again' : ''}`
     : '';
+}
+
+// sample drums: the instrument's shape byte holds the sample number (high nibble)
+function renderSample() {
+  const s = app.song, k = s.insByte(app.ins, I_SHAPE) >> 4, sel = $('ins-smp');
+  let h = '<option value="0">none</option>';
+  for (let j = 1; j < NSMP; j++) {
+    const L = s.sampleLength(j);
+    h += `<option value="${j}">${j}${L ? ` · ${(L / SMP_RATE).toFixed(2)} s` : ' · empty'}</option>`;
+  }
+  sel.innerHTML = h;
+  sel.value = k;
+  $('smp-edit').hidden = !k;
+  const kit = $('smp-kit');
+  if (kit.options.length < 2) KIT.forEach((d, j) => kit.add(new Option(d.name, j)));
+  kit.value = '';
+  let used = 0;
+  for (let j = 1; j < NSMP; j++) used += (s.sampleLength(j) + 1) >> 1;
+  $('smp-info').textContent = !k ? (used ? `samples use ${used} bytes of the song` : '')
+    : !s.sampleLength(k) ? 'Empty: pick a drum or a sound file below'
+      : `Replaces the voice's tone while it plays; samples use ${used} bytes. The MSX spends ¾ of its time on a playing sample.`;
+  drawSample(k);
+}
+
+function drawSample(k) {
+  const cv = $('smp-wave');
+  if (!k || !cv.getContext) return;
+  const g = cv.getContext('2d'), w = cv.width, h = cv.height;
+  g.clearRect(0, 0, w, h);
+  const v = app.song.getSample(k);
+  g.strokeStyle = insColor(app.ins);
+  g.beginPath();
+  const n = SMPMAX;                            // the same scale for every sample: 0.53 s
+  for (let x = 0; x < w; x++) {
+    const a = Math.floor(x * n / w), b = Math.max(a + 1, Math.floor((x + 1) * n / w));
+    if (a >= v.length) break;
+    let lo = 1, hi = -1;
+    for (let i = a; i < b && i < v.length; i++) { const y = levelToAudio(v[i]); lo = Math.min(lo, y); hi = Math.max(hi, y); }
+    g.moveTo(x + 0.5, (1 - hi) * h / 2); g.lineTo(x + 0.5, (1 - lo) * h / 2 + 1);
+  }
+  g.stroke();
+}
+
+function setSample(values, label) {
+  const k = app.song.insByte(app.ins, I_SHAPE) >> 4;
+  if (!k) return;
+  edit(() => { app.song.setSample(k, values); });
+  emit('onInsChanged');
+  if (label) showStatus(`Sample ${k}: ${label}`);
 }
 
 function renderSteps() {
@@ -134,6 +185,34 @@ $('ins-len').addEventListener('change', (e) => insEdit(() => { app.song.setInsBy
 $('ins-speed').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_SPEED, clamp(+e.target.value, 1, 63)); }));
 $('ins-loop').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_LOOP, +e.target.value); }));
 $('ins-shape').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_SHAPE, (app.song.insByte(app.ins, I_SHAPE) & 0xf0) | +e.target.value); }));
+$('ins-smp').addEventListener('change', (e) => insEdit(() => {
+  app.song.setInsByte(app.ins, I_SHAPE, (app.song.insByte(app.ins, I_SHAPE) & 15) | (+e.target.value << 4));
+}));
+$('smp-kit').addEventListener('change', (e) => {
+  if (e.target.value === '') return;
+  const d = KIT[+e.target.value];
+  setSample(kitSample(+e.target.value), d.name);
+});
+$('smp-clear').addEventListener('click', () => setSample(new Uint8Array(0), 'cleared'));
+$('smp-wav').addEventListener('click', () => $('smp-file').click());
+$('smp-file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) await loadSampleFile(await f.arrayBuffer(), f.name);
+});
+// any sound file the browser can decode -> mono at the sample rate -> 4-bit levels
+export async function loadSampleFile(buf, name) {
+  try {
+    const ctx = new OfflineAudioContext(1, 1, 44100);
+    const a = await ctx.decodeAudioData(buf);
+    const mono = new Float32Array(a.length);
+    for (let c = 0; c < a.numberOfChannels; c++) { const d = a.getChannelData(c); for (let i = 0; i < d.length; i++) mono[i] += d[i] / a.numberOfChannels; }
+    const x = resample(mono, a.sampleRate), cut = mono.length * SMP_RATE / a.sampleRate > x.length;
+    setSample(toLevels(x), `${name}${cut ? ' (cut to 0.53 s)' : ''}`);
+  } catch {
+    showStatus(`${name}: not a sound file this browser can read`);
+  }
+}
 $('ins-next').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_NEXT, +e.target.value); }));
 $('ins-emode').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_EMODE, +e.target.value); }));
 $('ins-eper').addEventListener('change', (e) => insEdit(() => {

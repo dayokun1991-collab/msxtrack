@@ -13,9 +13,11 @@ export function makeRom(template, song) {
   const mtk = c.toMTK();
   const used = template.length + mtk.length;
   if (used > ROM_END - ROM_BASE) {
-    const per = 768, over = Math.ceil((used - (ROM_END - ROM_BASE)) / per);
-    throw new Error(`The song is too big for a cartridge: it plays ${c.usedPatterns()} different patterns; `
-      + `a 32KB ROM holds ${c.usedPatterns() - over}. Reuse patterns in the playlist to make it fit.`);
+    let smp = 0;
+    for (let k = 1; k < 16; k++) smp += (c.sampleLength(k) + 1) >> 1;
+    throw new Error(`The song is too big for a cartridge: it plays ${c.usedPatterns()} different patterns`
+      + `${smp ? ` and has ${smp} bytes of sample drums` : ''}; it is ${used - (ROM_END - ROM_BASE)} bytes over 32KB. `
+      + `Reuse patterns in the playlist${smp ? ' or use shorter samples' : ''} to make it fit.`);
   }
   const size = used <= 0x4000 ? 0x4000 : 0x8000;
   const rom = new Uint8Array(size).fill(0xff);

@@ -6,7 +6,22 @@ import {
   NOTE_OFF, PATBASE, PATSIZE, ROWSZ, MAXPAT, S_SPEED, S_PATLEN, S_LEN, S_LOOP,
   S_ORDERS, S_INSTR, INSSZ, I_LEN, I_LOOP, I_SPEED, I_SHAPE, I_EMODE, I_EPERL,
   I_EPERH, I_STEPS, STEPSZ, I_NEXT, S_GROOVE, FX2BASE, FX2SIZE, FX2ROW,
+  SMPBASE, SMPDATA, SMPMAX, NSMP,
 } from './mtk.js';
+
+// sample drums: 64 bytes (128 4-bit samples) a frame, written to the
+// channel's volume register; T-states from one write to the next, in turn
+// (the replayer's mtk_smp_burst loop)
+export const SMP_BYTES = 64, SMP_T = [357, 344];
+export const SMP_START = 900;      // T-states from the frame interrupt to the first sample (measured)
+export const Z80_CLOCK = 3579545;
+// times of a frame's sample writes, in seconds after the frame starts
+export function burstTimes(count) {
+  const t = new Float64Array(count);
+  let T = SMP_START;
+  for (let i = 0; i < count; i++) { t[i] = T / Z80_CLOCK; T += SMP_T[i & 1]; }
+  return t;
+}
 
 const s8 = (v) => (v & 0x80 ? (v & 0xff) - 256 : v & 0xff);
 const w16 = (v) => v & 0xffff;
@@ -41,6 +56,8 @@ export class Engine {
     this.jamCut = 30;
     this.grvPos = 0; this.grvOff = 0; this.fx2ptr = FX2BASE;
     this.sfxOn = 0; this.sfxTime = 0; this.sfxChan = 0; this.sfxCh = newChannel();
+    this.smpOn = 0; this.smpCh = 0; this.smpPtr = 0; this.smpLeft = 0; this.smpLevel = 0;
+    this.burst = null;             // {ch, vals}: the samples written this frame
     this.resetChans();
   }
 
@@ -116,8 +133,58 @@ export class Engine {
     }
     for (const c of this.ch) this.chanTick(c);
     this.first = 0;
+    this.smpHold();
     if (this.sfxOn) this.sfxTick();
-    return this.psgUpdate();
+    const trig = this.psgUpdate();
+    this.smpBurst();
+    return trig;
+  }
+
+  // ---- sample drums (the replayer's smp_note, smp_hold, smp_burst) ----
+  smpNote(c) {
+    const d = this.data;
+    let any = 0;
+    for (let k = 1; k < NSMP; k++) if (d[SMPBASE + k * 2] | d[SMPBASE + k * 2 + 1]) { any = 1; break; }
+    if (!any) return;                      // no SMPL chunk: the replayer skips it all
+    const i = this.ch.indexOf(c), ci = i < 0 ? 3 : i;
+    const k = d[c.insOff + I_SHAPE] >> 4;
+    const len = k ? d[SMPBASE + k * 2] | (d[SMPBASE + k * 2 + 1] << 8) : 0;
+    if (len) {
+      if (ci >= 3) return;                 // not on the effect voice
+      this.smpPtr = SMPDATA + k * (SMPMAX / 2);
+      this.smpLeft = (len + 1) >> 1;
+      this.smpCh = ci; this.smpLevel = 0; this.smpOn = 1;
+    } else if (this.smpOn && this.smpCh === ci) this.smpOn = 0;   // another note ends it
+  }
+  smpHold() {
+    if (!this.smpOn) return;
+    const c = this.ch[this.smpCh];
+    if (!c.active) { this.smpOn = 0; return; }   // a note-off or cut ended it
+    c.omix = 0; c.ovol = this.smpLevel;
+  }
+  // {ch, vals, pre}: the samples written this frame (see burstTimes)
+  smpBurst() {
+    this.burst = null;
+    if (!this.smpOn) return;
+    const d = this.data, ch = this.smpCh, c = this.ch[ch];
+    const b = Math.min(SMP_BYTES, this.smpLeft);
+    this.smpLeft -= b;
+    let level;
+    if (c.mute || (this.sfxOn && this.sfxChan === ch)) {
+      level = d[this.smpPtr + b - 1] & 15;   // silent, but time goes on
+    } else {
+      const vals = new Uint8Array(b * 2);
+      for (let i = 0; i < b; i++) {
+        const v = d[this.smpPtr + i];
+        vals[i * 2] = v >> 4; vals[i * 2 + 1] = v & 15;
+      }
+      level = vals[b * 2 - 1];
+      this.burst = { ch, vals, pre: this.reg[8 + ch] };   // pre: the level until the first sample
+      this.reg[8 + ch] = level;
+    }
+    this.smpPtr += b;
+    this.smpLevel = level;
+    if (!this.smpLeft) { this.smpOn = 0; c.active = 0; }
   }
 
   // ---- sound effects over the music (the game replayer's mtk_sfx) ----
@@ -216,7 +283,9 @@ export class Engine {
   }
 
   triggerNote(c, note) {
-    c.note = note; c.active = 1;
+    c.note = note;
+    this.smpNote(c);
+    c.active = 1;
     c.step = 0; c.stick = 0; c.swp = 0; c.sld = 0; c.vibp = 0; c.arpc = 0;
     const d = this.data;
     if (d[c.insOff + I_STEPS + 4] & 4) {

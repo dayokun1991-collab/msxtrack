@@ -3,8 +3,10 @@
 // registers the engine plays, frame by frame.
 // usage: node test/web/vgm_test.mjs song.mtk...
 import { readFileSync } from 'node:fs';
-import { Song } from '../../web/js/mtk.js';
-import { makeVgm, playFrames, MSX_PSG_CLOCK } from '../../web/js/vgm.js';
+import { Song, I_SHAPE } from '../../web/js/mtk.js';
+import { makeVgm, playFrames, MSX_PSG_CLOCK, VGM_RATE } from '../../web/js/vgm.js';
+import { burstTimes } from '../../web/js/engine.js';
+import { kitSample } from '../../web/js/samples.js';
 
 let fails = 0;
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra !== '' ? ` (${extra})` : ''}`); if (!ok) fails++; };
@@ -53,6 +55,40 @@ for (const path of process.argv.slice(2)) {
     check(`${tag}: the writes give the engine's registers in every frame`, bad < 0, bad >= 0 ? `frame ${bad}` : `${frames.length} frames`);
     check(`${tag}: the loop starts at the song's loop point`, loopStart > 0 && Math.abs(loopSample - Math.round(loopStart * 44100 / fps)) < 2, `${loopStart}`);
   }
+}
+// sample drums: every sample is in the file, at its time in the frame
+{
+  const song = Song.fromMTK(readFileSync('web/songs/demo.mtk'));
+  song.setSample(1, kitSample(0)); song.setSample(2, kitSample(1));
+  for (const [i, k] of [[6, 1], [7, 2]]) song.setInsByte(i, I_SHAPE, (song.insByte(i, I_SHAPE) & 15) | (k << 4));
+  const { vgm } = makeVgm(song.data, { hz: 60 });
+  const v = new DataView(vgm.buffer), data = 0x34 + v.getUint32(0x34, true), end = 0x14 + v.getUint32(0x14, true);
+  const timeline = [];                          // [sample, reg, value]
+  let i = data, t = 0, ok = true;
+  while (i < end) {
+    const c = vgm[i];
+    if (c === 0xa0) { timeline.push([t, vgm[i + 1], vgm[i + 2]]); i += 3; } else if (c === 0x61) { t += vgm[i + 1] | (vgm[i + 2] << 8); i += 3; } else if (c === 0x62) { t += 735; i++; } else if (c === 0x63) { t += 882; i++; } else if (c === 0x66) break; else { ok = false; break; }
+  }
+  check('samples: only known commands', ok);
+  check('samples: same length as without samples', t === v.getUint32(0x18, true));
+  // replay: the volume register at each sample's time
+  const { frames } = playFrames(song.data);
+  const per = VGM_RATE / 59.923;
+  let acc = 0, start = 0, k = 0, bad = 0, n = 0;
+  const reg = new Array(16).fill(0);
+  for (const f of frames) {
+    if (f.burst) {
+      const ts = burstTimes(f.burst.vals.length);
+      f.burst.vals.forEach((val, j) => {
+        const at = start + Math.round(ts[j] * VGM_RATE);
+        while (k < timeline.length && timeline[k][0] <= at) { reg[timeline[k][1]] = timeline[k][2]; k++; }
+        n++;
+        if (reg[8 + f.burst.ch] !== val) bad++;
+      });
+    }
+    acc += per; const m = Math.floor(acc); acc -= m; start += m;
+  }
+  check(`samples: each of ${n} samples is in the volume register on time`, n > 20000 && bad === 0, `${bad} wrong`);
 }
 console.log(`RESULT fails=${fails}`);
 process.exit(fails ? 1 : 0);

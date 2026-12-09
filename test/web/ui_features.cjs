@@ -337,6 +337,60 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   await page.waitForFunction(() => window.msxtrack);
   check('autosave keeps them too', JSON.stringify(await ev(() => window.msxtrack.app.song.groove)) === '[8,4]' && (await ev(() => window.msxtrack.app.song.insByte(2, 7))) === 3 && (await ev((p) => window.msxtrack.app.song.getFx2(p, 1, 1).param, P2)) === 0x37);
 
+  // ===================== sample drums =====================
+  await page.locator('#ins-list button[data-i="4"]').click();
+  check('no sample: the sample editor is hidden', await page.isHidden('#smp-edit'));
+  await page.selectOption('#ins-smp', '1');
+  check('picking sample 1 stores it in the shape byte', ((await ev(() => window.msxtrack.app.song.insByte(4, 3))) >> 4) === 1);
+  check('an empty slot says so', (await page.isVisible('#smp-edit')) && (await page.textContent('#smp-info')).includes('Empty'));
+  await page.selectOption('#smp-kit', { label: 'KICK' });
+  const kick = await ev(() => window.msxtrack.app.song.sampleLength(1));
+  check('the kit puts a kick in slot 1', kick > 1000, kick);
+  check('the slot list shows its length', (await page.textContent('#ins-smp option[value="1"]')).includes('0.2'));
+  await page.click('#btn-undo');
+  check('undo takes the kick out again', (await ev(() => window.msxtrack.app.song.sampleLength(1))) === 0);
+  await page.click('#btn-redo');
+  check('redo puts it back', (await ev(() => window.msxtrack.app.song.sampleLength(1))) === kick);
+  // a WAV file: 1 second of a 440 Hz tone, longer than a sample can be
+  const rate = 22050, n = rate, wav = Buffer.alloc(44 + n * 2);
+  wav.write('RIFF', 0); wav.writeUInt32LE(36 + n * 2, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate * 2, 28);
+  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) wav.writeInt16LE(Math.round(12000 * Math.sin(2 * Math.PI * 440 * i / rate)), 44 + i * 2);
+  await page.locator('#ins-list button[data-i="5"]').click();
+  await page.selectOption('#ins-smp', '2');
+  await page.setInputFiles('#smp-file', { name: 'tone.wav', mimeType: 'audio/wav', buffer: wav });
+  await page.waitForFunction(() => window.msxtrack.app.song.sampleLength(2) > 0);
+  check('a WAV file becomes sample 2, cut to the longest sample', (await ev(() => window.msxtrack.app.song.sampleLength(2))) === 4096 && (await page.textContent('#status')).includes('cut'));
+  await page.setInputFiles('#smp-file', { name: 'junk.wav', mimeType: 'audio/wav', buffer: Buffer.from('not audio at all') });
+  await page.waitForFunction(() => document.querySelector('#status').textContent.includes('junk.wav'));
+  check('a file that is not sound is refused, the sample kept', (await ev(() => window.msxtrack.app.song.sampleLength(2))) === 4096);
+  // the web player plays it: the sample's writes land in the frames
+  const played = await ev(async () => {
+    const { Synth } = await import('./js/synth.js');
+    const s = window.msxtrack.app.song, sy = new Synth(44100, s.data.slice());
+    let bursts = 0;
+    sy.onFrame = (e) => { if (e.burst) bursts++; };
+    sy.engine.jam(0, 49, 0x40, 0, 0, 60);
+    const out = new Float32Array(44100);
+    sy.process(out, out.length);
+    return { bursts, finite: out.every(Number.isFinite), peak: Math.max(...out.map(Math.abs)) };
+  });
+  check('a note on the sample instrument plays the kick in the web player', played.bursts >= 12 && played.finite && played.peak > 0.05, JSON.stringify(played));
+  const rom = await ev(async () => {
+    const r = await import('./js/rom.js');
+    return r.makeRom(await r.loadTemplate(), window.msxtrack.app.song).size;
+  });
+  check('the song with samples still makes a .ROM', rom === 0x8000 || rom === 0x4000, rom);
+  const rt2 = await ev(async () => {
+    const m = await import('./js/mtk.js'), s = window.msxtrack.app.song, b = m.Song.fromMTK(s.toMTK());
+    return b.getSample(1).join() === s.getSample(1).join() && b.sampleLength(2) === 4096;
+  });
+  check('.MTK save and load keep the samples', rt2);
+  await page.selectOption('#ins-smp', '2');
+  await page.click('#smp-clear');
+  check('Clear sample empties the slot', (await ev(() => window.msxtrack.app.song.sampleLength(2))) === 0);
+
   check('no errors in the page', errors.length === 0, errors.slice(0, 3).join(' | '));
   console.log(`RESULT fails=${fails}`);
   await browser.close();

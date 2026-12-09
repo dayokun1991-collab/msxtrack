@@ -303,3 +303,6 @@ progress { width: 100%; }
 .sfx-code { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
 .sfx-code code { flex: 1; font: 12px var(--mono); background: rgba(0,0,0,.3); padding: 4px 6px; border-radius: 4px; overflow-x: auto; white-space: nowrap; }
 @media (max-width: 560px) { .sfx-pads { grid-template-columns: repeat(2, 1fr); } }
+
+.smp-edit canvas { display: block; width: 100%; max-width: 480px; height: 56px; background: var(--bg2, #111); border-radius: 4px; }
+.smp-edit .btnrow { flex-wrap: wrap; }

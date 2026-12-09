@@ -48,6 +48,8 @@ node test/replayer/sfx_equiv.mjs C-BIOS_MSX1 || status=1
 # cartridge tracker loads such a file and plays all but the 2nd effect column
 echo "== song extensions (replayer vs web engine)"
 node test/replayer/ext_equiv.mjs C-BIOS_MSX1 || status=1
+echo "== sample drums (replayer vs web engine, every sample write and its timing)"
+node test/replayer/smp_equiv.mjs C-BIOS_MSX1 || status=1
 echo "== song extensions in the cartridge tracker"
 EXTDIR=$(mktemp -d)
 node test/replayer/make_ext_files.mjs "$EXTDIR"

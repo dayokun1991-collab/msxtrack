@@ -201,6 +201,7 @@ the trailer); the MTKPLAY replayer plays them.
 | Chunk | Content |
 |-------|---------|
 | `FX2 ` | a second effect column: N × 64 rows × 3 channels × (`effect | 40h`, parameter). It is applied after the cell's note and first effect. |
+| `SMPL` | sample drums: a count (1–15), then per sample its length in samples (2 bytes) and the 4-bit levels, two a byte, high nibble first. An instrument plays sample *k* when its envelope-shape byte has *k* in the high nibble. |
 
 Tape files are the same bytes followed by a one-byte checksum.
 
@@ -278,6 +279,16 @@ https://dayokun1991-collab.github.io/msxtrack/app/
     longer than 16 steps (the chain and its length are shown).
   * *F (fine) flag* per step: the sweep value becomes a fixed offset for
     that step, for pitch changes finer than a semitone.
+* **Sample drums** (*Sample drum* in the channel settings): an instrument
+  can start a 4-bit sample when it plays a note: a drum from the built-in
+  kit (kick, snare, clap, hats, tom, rim, crash, cowbell, a "hey") or any
+  sound file, up to 0.53 seconds; 15 sample slots per song. The MSX plays
+  them by writing the voice's volume register 128 times a frame (7.7 kHz),
+  so a sample replaces that voice's tone while it lasts, and it takes about
+  ¾ of the Z80's time: fine for music, too much for most games. Only one
+  sample plays at a time. The Studio, the .ROM and .VGM exports and the
+  MTKPLAY replayer play them; the cartridge tracker does not. On a 50 Hz
+  MSX the samples play about 17% lower and slower.
 * **Sound effect tester** (**SFX** in the toolbar): 8 pads, each an
   instrument, note and voice. Fire them (click, or keys 1–8) over the
   playing song exactly as a game does with the replayer's `mtk_sfx`: the
@@ -355,7 +366,11 @@ registers frame by frame.
 * About 2.5KB of code and tables, plus 198 bytes of RAM wherever you like.
 * It plays the song extensions too: groove, chained instruments, fine
   pitch and the second effect column (`test/replayer/ext_equiv.mjs` checks
-  them against the web engine in openMSX).
+  them against the web engine in openMSX), and sample drums
+  (`smp_equiv.mjs` checks every sample write and its timing).
+* While a sample drum plays, `mtk_frame` spends about 45,000 T-states
+  (¾ of a frame) writing it: call it from the interrupt with time to spare,
+  or leave samples out of game music.
 * Songs can stay in ROM; the replayer only reads them.
 * One sound-effect voice on top of the music. Any instrument can be a sound
   effect. It takes over one channel and hands it back to the music when it
