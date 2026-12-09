@@ -3,10 +3,11 @@
 // archives use. The song is played twice: the first pass is the intro and
 // the second pass, from the song's loop point, is what players loop.
 import { Engine, burstTimes } from './engine.js';
-import { S_LEN, S_LOOP } from './mtk.js';
+import { S_LEN, S_LOOP, Song } from './mtk.js';
 
 export const VGM_RATE = 44100;
 export const MSX_PSG_CLOCK = 1789773;          // 3.579545 MHz / 2
+export const SCC_CLOCK = 1789772;              // K051649 clock as VGM files give it
 const MAX_FRAMES = 60 * 60 * 30;               // half an hour is plenty
 
 // frames of register state: [{ regs: Uint8Array(14), r13: bool }], plus where
@@ -20,12 +21,18 @@ export function playFrames(songData) {
     setOrd(pos);
   };
   e.playStart(1, 0, 0);
+  const scc = new Song(songData).usesScc();
   const frames = [];
   while (frames.length < MAX_FRAMES) {
     const before = wraps;
     const trig = e.frame();
     if (wraps !== before) { wrapAt.push(frames.length); if (wrapAt.length === 2) break; }
     const f = { regs: Uint8Array.from(e.reg.slice(0, 14)), r13: !!trig, burst: e.burst };
+    if (scc) {                                  // SCC: 4 waveforms (128 bytes), then 9880h-988Fh
+      f.scc = new Uint8Array(144);
+      e.sccWave.forEach((w, k) => f.scc.set(w, k * 32));
+      f.scc.set(e.sccReg, 128);
+    }
     if (e.burst) f.regs[8 + e.burst.ch] = e.burst.pre;    // the samples follow in the frame
     frames.push(f);
   }
@@ -53,6 +60,8 @@ export function makeVgm(songData, { hz = 60, title = '', date = '' } = {}) {
   const perFrame = VGM_RATE / (hz === 50 ? 50.159 : 59.923);
   const cmd = [];
   const last = new Int16Array(14).fill(-1);
+  const sccLast = new Int16Array(144).fill(-1);
+  const useScc = !!frames[0]?.scc;
   let acc = 0, total = 0, loopOffset = -1, loopSample = 0;
   const wait = (n) => {
     while (n > 0) {
@@ -68,11 +77,23 @@ export function makeVgm(songData, { hz = 60, title = '', date = '' } = {}) {
       loopOffset = cmd.length;
       loopSample = total;
       last.fill(-1);
+      sccLast.fill(-1);
     }
     for (let r = 0; r < 13; r++) {
       if (f.regs[r] !== last[r]) { cmd.push(0xa0, r, f.regs[r]); last[r] = f.regs[r]; }
     }
     if (f.r13) { cmd.push(0xa0, 13, f.regs[13]); last[13] = f.regs[13]; }   // restarts the envelope
+    if (f.scc) {                                // K051649: D2 port register value
+      for (let k = 0; k < 144; k++) {
+        const val = f.scc[k];
+        if (val === sccLast[k]) continue;
+        sccLast[k] = val;
+        if (k < 128) cmd.push(0xd2, 0, k, val);               // port 0: waveforms
+        else if (k < 138) cmd.push(0xd2, 1, k - 128, val);    // port 1: frequencies
+        else if (k < 143) cmd.push(0xd2, 2, k - 138, val);    // port 2: volumes
+        else cmd.push(0xd2, 3, 0, val);                       // port 3: voices on
+      }
+    }
     acc += perFrame;
     const n = Math.floor(acc);
     acc -= n;
@@ -107,6 +128,7 @@ export function makeVgm(songData, { hz = 60, title = '', date = '' } = {}) {
   v.setUint32(0x74, MSX_PSG_CLOCK, true);                // AY-3-8910 clock
   out[0x78] = 0x00;                                      // AY8910
   out[0x79] = 0x00;
+  if (useScc) v.setUint32(0x9c, SCC_CLOCK, true);         // K051649 (SCC)
   out.set(cmd, head);
   out.set(tag, head + cmd.length);
   return { vgm: out, seconds: total / VGM_RATE, loopSeconds: loopOffset >= 0 ? (total - loopSample) / VGM_RATE : 0 };

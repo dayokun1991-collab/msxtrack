@@ -1,8 +1,8 @@
 // Tracker window: the cartridge's pattern editor, with the same keys.
-import { noteName, NOTE_OFF, ROWS, ROWSZ, clamp, FX2SIZE } from '../mtk.js';
+import { noteName, NOTE_OFF, ROWS, clamp, PAT_AREAS } from '../mtk.js';
 import { FX, COL_HINTS, JAM_HINT } from '../hints.js';
 import {
-  app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff,
+  app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff, voiceCount, isSccVoice, insForVoice, VOICE_NAMES,
 } from '../core.js';
 
 const grid = $('grid');
@@ -17,24 +17,42 @@ function fxHTML(fx, param, k, cls) {
 
 function cellHTML(c, f2) {
   const n = c.note ? `<span class="f n" data-col="0">${noteName(c.note)}</span>` : '<span class="f e" data-col="0">---</span>';
-  const i = c.ins ? `<span class="f i" data-col="1">${hex(c.ins, 1)}</span>` : '<span class="f e" data-col="1">.</span>';
+  const i = c.ins ? `<span class="f i" data-col="1">${hex(c.ins & 15, 1)}</span>` : '<span class="f e" data-col="1">.</span>';
   const v = c.vol != null ? `<span class="f v" data-col="2">${hex(c.vol, 1)}</span>` : '<span class="f e" data-col="2">.</span>';
   let x;
   if (c.fx != null) {
     const p = hex(c.param);
     x = `<span class="f x" data-col="3">${hex(c.fx, 1)}</span><span class="f x" data-col="4">${p[0]}</span><span class="f x" data-col="5">${p[1]}</span>`;
   } else x = '<span class="f e" data-col="3">.</span><span class="f e" data-col="4">.</span><span class="f e" data-col="5">.</span>';
-  return `${n} ${i}${v} <span>${x}</span> <span class="fx2">${fxHTML(f2.fx, f2.param, 6, 'x2')}</span>`;
+  return `${n} ${i}${v} <span>${x}</span>${f2 ? ` <span class="fx2">${fxHTML(f2.fx, f2.param, 6, 'x2')}</span>` : ''}`;
 }
+
+// the last column of a voice: the SCC voices have one effect column
+const lastCol = (ch) => (isSccVoice(ch) ? 5 : 8);
 
 function rowHTML(r) {
   let h = `<span class="rn">${hex(r)}</span>`;
-  for (let ch = 0; ch < 3; ch++) h += `<span class="cell" data-ch="${ch}">${cellHTML(app.song.getCell(app.pat, r, ch), app.song.getFx2(app.pat, r, ch))}</span>`;
+  for (let ch = 0; ch < voiceCount(); ch++) {
+    const scc = isSccVoice(ch);
+    h += `<span class="cell${scc ? ' scc' : ''}" data-ch="${ch}">${cellHTML(app.song.getCell(app.pat, r, ch), scc ? null : app.song.getFx2(app.pat, r, ch))}</span>`;
+  }
   return h;
+}
+
+function renderHead() {
+  let h = '<span class="rn"></span>';
+  for (let ch = 0; ch < voiceCount(); ch++) {
+    h += `<div class="ch${isSccVoice(ch) ? ' scc' : ''}" data-ch="${ch}"><span>${VOICE_NAMES[ch]}</span>${ch === 3 ? '<small>SCC</small>' : ''}<meter min="0" max="16" value="0"></meter></div>`;
+  }
+  $('chan-head').innerHTML = h;
+  $('view-tracker').classList.toggle('scc-on', voiceCount() > 3);
 }
 
 function render() {
   if (app.view !== 'tracker') return;
+  if (app.ch >= voiceCount()) app.ch = 0;
+  if (app.col > lastCol(app.ch)) app.col = 0;
+  renderHead();
   const len = app.song.patlen;
   let h = '';
   for (let r = 0; r < len; r++) h += `<div class="prow${r % 4 === 0 ? ' beat' : ''}" data-row="${r}">${rowHTML(r)}</div>`;
@@ -74,7 +92,7 @@ function onPos() {
 }
 
 function onLevels(m) {
-  document.querySelectorAll('.chan-head meter').forEach((el, i) => { el.value = m.ch[i].vol; });
+  document.querySelectorAll('.chan-head meter').forEach((el, i) => { el.value = m.ch[i]?.vol ?? 0; });
 }
 
 function updateHint() {
@@ -143,7 +161,7 @@ function enterHex(d, setIns) {
     return;
   }
   setCell((c) => {
-    if (col === 1) { c.ins = d; if (d) setIns(d); }
+    if (col === 1) { c.ins = d; if (d) setIns(insForVoice(d, app.ch)); }
     else if (col === 2) c.vol = d;
     else {
       if (c.fx == null) { c.fx = 0; c.param = 0; }
@@ -188,12 +206,12 @@ function shiftTrack(dir) {
 }
 
 function copy(whole, cut) {
-  const p = app.pat, o = app.song.cellOffset(p, 0, 0), o2 = app.song.fx2Offset(p, 0, 0);
-  if (whole) app.clipPattern = { cells: app.song.data.slice(o, o + ROWS * ROWSZ), fx2: app.song.data.slice(o2, o2 + FX2SIZE) };
+  const p = app.pat;
+  if (whole) app.clipPattern = PAT_AREAS.map(([b, z]) => app.song.data.slice(b + p * z, b + (p + 1) * z));
   else app.clipTrack = Array.from({ length: ROWS }, (_, r) => ({ ...app.song.getCell(p, r, app.ch), f2: app.song.getFx2(p, r, app.ch) }));
   if (cut) {
     edit(() => {
-      if (whole) { app.song.data.fill(0, o, o + ROWS * ROWSZ); app.song.data.fill(0, o2, o2 + FX2SIZE); }
+      if (whole) app.song.clearPattern(p);
       else for (let r = 0; r < ROWS; r++) { app.song.setCell(p, r, app.ch, EMPTY); app.song.setFx2(p, r, app.ch, null, 0); }
     });
   }
@@ -204,10 +222,8 @@ function paste(whole) {
   const p = app.pat;
   if (whole ? !app.clipPattern : !app.clipTrack) { showStatus('Nothing copied yet'); return; }
   edit(() => {
-    if (whole) {
-      app.song.data.set(app.clipPattern.cells, app.song.cellOffset(p, 0, 0));
-      app.song.data.set(app.clipPattern.fx2, app.song.fx2Offset(p, 0, 0));
-    } else app.clipTrack.forEach((c, r) => { app.song.setCell(p, r, app.ch, c); app.song.setFx2(p, r, app.ch, c.f2.fx, c.f2.param); });
+    if (whole) PAT_AREAS.forEach(([b, z], k) => app.song.data.set(app.clipPattern[k], b + p * z));
+    else app.clipTrack.forEach((c, r) => { app.song.setCell(p, r, app.ch, c); app.song.setFx2(p, r, app.ch, c.f2.fx, c.f2.param); });
   });
   showStatus('Pasted');
 }
@@ -243,9 +259,9 @@ export function trackerKey(e, held, setIns) {
     case 'PageDown': app.row = Math.min(len - 1, app.row + 16); updateCursor(); return true;
     case 'Home': app.row = 0; updateCursor(); return true;
     case 'End': app.row = len - 1; updateCursor(); return true;
-    case 'ArrowLeft': if (--app.col < 0) { app.col = 8; app.ch = (app.ch + 2) % 3; } updateCursor(); return true;
-    case 'ArrowRight': if (++app.col > 8) { app.col = 0; app.ch = (app.ch + 1) % 3; } updateCursor(); return true;
-    case 'Tab': app.ch = (app.ch + (e.shiftKey ? 2 : 1)) % 3; app.col = 0; updateCursor(); return true;
+    case 'ArrowLeft': if (--app.col < 0) { app.ch = (app.ch + voiceCount() - 1) % voiceCount(); app.col = lastCol(app.ch); } updateCursor(); return true;
+    case 'ArrowRight': if (++app.col > lastCol(app.ch)) { app.col = 0; app.ch = (app.ch + 1) % voiceCount(); } updateCursor(); return true;
+    case 'Tab': app.ch = (app.ch + (e.shiftKey ? voiceCount() - 1 : 1)) % voiceCount(); app.col = 0; updateCursor(); return true;
     case 'Delete': clearField(); return true;
     case 'Backspace': shiftTrack(-1); return true;
     case 'Insert': shiftTrack(1); return true;

@@ -7,6 +7,8 @@ import { Song, I_SHAPE } from '../../web/js/mtk.js';
 import { makeVgm, playFrames, MSX_PSG_CLOCK, VGM_RATE } from '../../web/js/vgm.js';
 import { burstTimes } from '../../web/js/engine.js';
 import { kitSample } from '../../web/js/samples.js';
+import { sccSong } from '../replayer/scc_song.mjs';
+import { SCC_CLOCK } from '../../web/js/vgm.js';
 
 let fails = 0;
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra !== '' ? ` (${extra})` : ''}`); if (!ok) fails++; };
@@ -89,6 +91,32 @@ for (const path of process.argv.slice(2)) {
     acc += per; const m = Math.floor(acc); acc -= m; start += m;
   }
   check(`samples: each of ${n} samples is in the volume register on time`, n > 20000 && bad === 0, `${bad} wrong`);
+}
+// SCC voices: K051649 writes (D2 port register value) give the engine's SCC each frame
+{
+  const song = sccSong();
+  const { vgm } = makeVgm(song.data, { hz: 60 });
+  const v = new DataView(vgm.buffer), data = 0x34 + v.getUint32(0x34, true), end = 0x14 + v.getUint32(0x14, true);
+  check('SCC: K051649 clock in the header', v.getUint32(0x9c, true) === SCC_CLOCK);
+  const state = new Array(144).fill(0), states = [];
+  let i = data, ok = true;
+  while (i < end) {
+    const c = vgm[i];
+    if (c === 0xa0) i += 3;
+    else if (c === 0xd2) {
+      const [port, reg, val] = [vgm[i + 1], vgm[i + 2], vgm[i + 3]];
+      const k = [0, 128, 138, 143][port] + reg;
+      if (port > 3 || (port === 0 && reg > 127) || (port === 1 && reg > 9) || (port === 2 && reg > 4) || (port === 3 && reg)) ok = false;
+      state[k] = val; i += 4;
+    } else if (c === 0x61 || c === 0x62 || c === 0x63) { states.push(state.slice()); i += c === 0x61 ? 3 : 1; } else if (c === 0x66) break; else { ok = false; break; }
+  }
+  check('SCC: only known commands and registers', ok);
+  const { frames } = playFrames(song.data);
+  let bad = -1;
+  for (let f = 0; f < frames.length && bad < 0; f++) if (states[f].join() !== Array.from(frames[f].scc).join()) bad = f;
+  check(`SCC: the writes give the engine's SCC in every frame`, bad < 0 && states.length === frames.length, bad >= 0 ? `frame ${bad}` : `${frames.length} frames`);
+  const plain = makeVgm(Song.fromMTK(readFileSync('web/songs/demo.mtk')).data, { hz: 60 }).vgm;
+  check('SCC: a song without SCC voices has no K051649 clock', new DataView(plain.buffer).getUint32(0x9c, true) === 0);
 }
 console.log(`RESULT fails=${fails}`);
 process.exit(fails ? 1 : 0);

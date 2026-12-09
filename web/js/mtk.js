@@ -27,6 +27,8 @@ export const S_GROOVE = 20;                 // song block: groove length 0-8, th
 export const FX2BASE = BASE_TOTAL;          // second effect column: per pattern 64 rows x 3 x (cmd|40h, param)
 export const FX2ROW = 6, FX2SIZE = ROWS * FX2ROW;
 export const NSCC = 5;                      // Konami SCC voices D-H
+export const NVOICES = 3 + NSCC;            // voices 0-2 PSG (A-C), 3-7 SCC (D-H)
+export const SCCINS = 16;                   // SCC instrument k is instrument id SCCINS + k in the Song API
 export const SCCROW = NSCC * 4, SCCPSIZE = ROWS * SCCROW;
 export const SCCPBASE = FX2BASE + MAXPAT * FX2SIZE;          // SCC patterns
 export const SCCIBASE = SCCPBASE + MAXPAT * SCCPSIZE;        // SCC instruments (16 x 96, slot 0 unused)
@@ -103,14 +105,18 @@ export class Song {
   }
 
   // ---- patterns ----
-  cellOffset(pat, row, ch) { return PATBASE + pat * PATSIZE + row * ROWSZ + ch * 4; }
+  // voice ch 0-2: the PSG pattern; 3-7: the SCC pattern (its instruments
+  // are ids SCCINS + 1..15 here)
+  cellOffset(pat, row, ch) {
+    return ch < 3 ? PATBASE + pat * PATSIZE + row * ROWSZ + ch * 4 : SCCPBASE + pat * SCCPSIZE + row * SCCROW + (ch - 3) * 4;
+  }
 
   getCell(pat, row, ch) {
     const o = this.cellOffset(pat, row, ch), d = this.data;
-    const flags = d[o + 2];
+    const flags = d[o + 2], i = d[o + 1] >> 4;
     return {
       note: d[o],
-      ins: d[o + 1] >> 4,
+      ins: i && ch >= 3 ? SCCINS + i : i,
       vol: flags & 0x80 ? d[o + 1] & 15 : null,
       fx: flags & 0x40 ? flags & 15 : null,
       param: d[o + 3],
@@ -120,7 +126,7 @@ export class Song {
   setCell(pat, row, ch, c) {
     const o = this.cellOffset(pat, row, ch), d = this.data;
     d[o] = c.note;
-    d[o + 1] = (c.ins << 4) | (c.vol ?? 0);
+    d[o + 1] = ((c.ins & 15) << 4) | (c.vol ?? 0);
     d[o + 2] = (c.vol != null ? 0x80 : 0) | (c.fx != null ? 0x40 | c.fx : 0);
     d[o + 3] = c.fx != null ? c.param : 0;
   }
@@ -136,10 +142,12 @@ export class Song {
   // ---- second effect column ----
   fx2Offset(pat, row, ch) { return FX2BASE + pat * FX2SIZE + row * FX2ROW + ch * 2; }
   getFx2(pat, row, ch) {
+    if (ch >= 3) return { fx: null, param: 0 };     // the SCC voices have one effect column
     const o = this.fx2Offset(pat, row, ch), d = this.data;
     return d[o] & 0x40 ? { fx: d[o] & 15, param: d[o + 1] } : { fx: null, param: 0 };
   }
   setFx2(pat, row, ch, fx, param) {
+    if (ch >= 3) return;
     const o = this.fx2Offset(pat, row, ch);
     this.data[o] = fx != null ? 0x40 | fx : 0;
     this.data[o + 1] = fx != null ? param : 0;
@@ -204,7 +212,7 @@ export class Song {
   }
 
   // ---- instruments ----
-  insOffset(i) { return S_INSTR + i * INSSZ; }
+  insOffset(i) { return i < SCCINS ? S_INSTR + i * INSSZ : SCCIBASE + (i - SCCINS) * INSSZ; }
   insName(i) { return readText(this.data, this.insOffset(i) + I_NAME, 8); }
   setInsName(i, s) { writeText(this.data, this.insOffset(i) + I_NAME, 8, s.toUpperCase()); }
   insByte(i, off) { return this.data[this.insOffset(i) + off]; }
@@ -278,11 +286,6 @@ export class Song {
   }
 
   // ---- SCC ----
-  sccOffset(pat, row, ch) { return SCCPBASE + pat * SCCPSIZE + row * SCCROW + ch * 4; }
-  getSccCell(pat, row, ch) { return cellAt(this.data, this.sccOffset(pat, row, ch)); }
-  setSccCell(pat, row, ch, c) { putCell(this.data, this.sccOffset(pat, row, ch), c); }
-  sccInsOffset(i) { return SCCIBASE + i * INSSZ; }
-  sccInsName(i) { return readText(this.data, this.sccInsOffset(i) + I_NAME, 8); }
   waveOffset(w) { return SCCWBASE + w * WAVESZ; }
   getWave(w) { return Array.from(this.data.subarray(this.waveOffset(w), this.waveOffset(w) + WAVESZ), (b) => (b << 24) >> 24); }
   setWave(w, vals) { vals.slice(0, WAVESZ).forEach((v, i) => { this.data[this.waveOffset(w) + i] = clamp(v, -128, 127) & 255; }); }
@@ -339,17 +342,6 @@ function readExt(s, b, o, n) {
     }
     o += L;                       // unknown chunks are skipped
   }
-}
-
-function cellAt(d, o) {
-  const flags = d[o + 2];
-  return { note: d[o], ins: d[o + 1] >> 4, vol: flags & 0x80 ? d[o + 1] & 15 : null, fx: flags & 0x40 ? flags & 15 : null, param: d[o + 3] };
-}
-function putCell(d, o, c) {
-  d[o] = c.note;
-  d[o + 1] = (c.ins << 4) | (c.vol ?? 0);
-  d[o + 2] = (c.vol != null ? 0x80 : 0) | (c.fx != null ? 0x40 | c.fx : 0);
-  d[o + 3] = c.fx != null ? c.param : 0;
 }
 
 export function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v | 0)); }

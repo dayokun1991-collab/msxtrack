@@ -19,7 +19,7 @@ CSRSW   equ 0FCA9h
 EXPTBL  equ 0FCC1h
 H_TIMI  equ 0FD9Fh
 
-MTK_RAM equ 0E000h              ; 175 bytes for the replayer
+MTK_RAM equ 0E000h              ; MTK_RAMSIZE (about 700) bytes for the replayer
 LASTPOS equ 0E100h              ; 2 bytes: position and row shown
 
         org 4000h

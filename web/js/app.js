@@ -9,7 +9,7 @@ import { openMidiImport, setMidiVoice, midiMessage } from './views/midi.js';
 import './views/sfx.js';
 import {
   app, $, hex, audio, registerView, renderAll, emit, edit, undoRedo, togglePlay, stop, play, jam, jamOff,
-  loadSong, fetchSong, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor,
+  loadSong, fetchSong, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor, isSccIns,
 } from './core.js';
 import './views/browser.js';
 import './views/playlist.js';
@@ -84,7 +84,7 @@ function renderTransport() {
   if (document.activeElement !== $('bpm')) $('bpm').value = bpm();
   updateLcd();
   const v = app.view;
-  $('ed-title').textContent = v === 'roll' ? `Pattern ${hex(app.pat)} · voice ${'ABC'[app.rollVoice]}` : `Pattern ${hex(app.pat)}`;
+  $('ed-title').textContent = v === 'roll' ? `Pattern ${hex(app.pat)} · voice ${'ABCDEFGH'[app.rollVoice]}` : `Pattern ${hex(app.pat)}`;
 }
 registerView({ render: renderTransport, onPos: updateLcd });
 
@@ -144,7 +144,7 @@ function previewVoice() {
   if (app.view === 'roll') return app.rollVoice;
   if (app.view === 'tracker') return app.ch;
   const ch = app.rack.find((c) => c.ins === app.ins);
-  return ch ? ch.voice : 0;
+  return ch ? ch.voice : (isSccIns(app.ins) ? 3 : 0);
 }
 setMidiVoice(previewVoice);
 
@@ -322,7 +322,11 @@ window.addEventListener('beforeunload', () => { saveUI(); saveNow(); });
 (async () => {
   buildPiano();
   const ui = restoreUI();
-  if (ui?.mixer) app.mixer = ui.mixer;
+  if (ui?.mixer) {                     // older saves have 3 voices
+    app.mixer.gain = app.mixer.gain.map((g, v) => ui.mixer.gain?.[v] ?? g);
+    app.mixer.pan = app.mixer.pan.map((p, v) => ui.mixer.pan?.[v] ?? p);
+  }
+  app.scc = !!ui?.scc;
   if (ui?.mode) app.mode = ui.mode;
   if (ui?.rollVoice != null) app.rollVoice = ui.rollVoice;
   const restored = restoreSong();

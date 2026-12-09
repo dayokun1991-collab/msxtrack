@@ -13,7 +13,9 @@ export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 // channel] sound effects. Returns Map(frame -> [14 PSG registers]).
 // With writes: true, also every write to a volume register (R8-R10):
 // result.writes = [[frame, register, value, emulated time in seconds]].
-export function runReplayer(mtk, { frames, schedule = [], machine = 'C-BIOS_MSX1', exts = [], writes = false }) {
+// With scc: true (and exts ['scc']), each frame's list goes on with the SCC:
+// its 4 waveforms (128 bytes), then 9880h-988Fh (16 bytes).
+export function runReplayer(mtk, { frames, schedule = [], machine = 'C-BIOS_MSX1', exts = [], writes = false, scc = false }) {
   const dir = mkdtempSync(path.join(tmpdir(), 'mtkplay-'));
   copyFileSync(path.join(root, 'replayer/mtkplay.asm'), path.join(dir, 'mtkplay.asm'));
   writeFileSync(path.join(dir, 'song.mtk'), mtk);
@@ -28,7 +30,28 @@ next    equ 0DF02h
         dw start
         dw 0,0,0
         ds 6,0
-start:  ld hl,song
+start:  call 0138h            ; RSLREG: page 2 from our slot too (big songs)
+        rrca
+        rrca
+        and 3
+        ld c,a
+        ld b,0
+        ld hl,0FCC1h
+        add hl,bc
+        ld a,(hl)
+        and 80h
+        or c
+        ld c,a
+        inc hl
+        inc hl
+        inc hl
+        inc hl
+        ld a,(hl)
+        and 0Ch
+        or c
+        ld h,80h
+        call 0024h
+        ld hl,song
         call mtk_init
         jr nz,$
         ld hl,0
@@ -92,6 +115,8 @@ proc logit {} {
   set n [peek16 0xDF00]
   set s "$n "
   for {set i 0} {$i < 14} {incr i} { append s [debug read "PSG regs" $i] " " }
+${scc ? `  for {set i 0} {$i < 128} {incr i} { append s [debug read "SCC SCC" $i] " " }
+  for {set i 0xA0} {$i < 0xB0} {incr i} { append s [debug read "SCC SCC" $i] " " }` : ''}
   puts $::log $s
   if {$n >= ${frames}} { close $::log; ${writes ? 'close $::wl; ' : ''}exit }
 }
@@ -103,8 +128,9 @@ debug set_watchpoint write_io 0xA1 {} { if {$::sel >= 8 && $::sel <= 10} { puts 
 after time 120 { exit }
 `);
   const args = ['300', 'xvfb-run', '-a', 'openmsx', '-machine', machine];
+  args.push('-carta', path.join(dir, 'test.rom'));     // first: an extension takes the next free slot
   for (const e of exts) args.push('-ext', e);
-  args.push('-carta', path.join(dir, 'test.rom'), '-script', path.join(dir, 'rec.tcl'));
+  args.push('-script', path.join(dir, 'rec.tcl'));
   try { execFileSync('timeout', args, { stdio: 'ignore' }); } catch { /* openMSX exits through the script */ }
   if (!existsSync(path.join(dir, 'z80.log'))) throw new Error('no log from openMSX');
   const res = new Map(readFileSync(path.join(dir, 'z80.log'), 'utf8').trim().split('\n')

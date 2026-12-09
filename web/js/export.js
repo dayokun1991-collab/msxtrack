@@ -12,7 +12,7 @@ export async function renderSong(songData, { hz = 60, loops = 1, fade = true, mi
   const sr = EXPORT_RATE;
   const synth = new Synth(sr, songData.slice(), hz);
   const stereo = !!mix && mix.pan.some((p) => Math.abs(p) > 0.001);
-  if (mix) synth.psg.setMix(mix.gain, mix.pan);
+  if (mix) synth.setMix(mix.gain, mix.pan);
   synth.engine.playStart(1, 0, 0);
   const chunk = 4096, fadeLen = sr * 4;
   const parts = [], partsR = [];

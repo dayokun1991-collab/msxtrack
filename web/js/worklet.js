@@ -17,7 +17,7 @@ class MsxTrackProcessor extends AudioWorkletProcessor {
         this.port.postMessage({
           type: 'levels',
           playing: e.playing,
-          ch: e.ch.map((c) => ({ vol: c.active ? c.ovol : 0, ins: c.ins, step: c.step, active: c.active })),
+          ch: [...e.ch, ...e.scc].map((c) => ({ vol: c.active ? c.ovol : 0, ins: c.ins, step: c.step, active: c.active })),
           sfx: e.sfxOn ? { ch: e.sfxChan, vol: e.sfxCh.ovol, left: e.sfxTime } : null,
         });
       }
@@ -31,15 +31,15 @@ class MsxTrackProcessor extends AudioWorkletProcessor {
       case 'song': this.synth.setSong(m.data); break;
       case 'play': e.playStart(m.mode, m.ord, m.row); this.port.postMessage({ type: 'pos', ord: m.ord, row: m.row, playing: m.mode }); break;
       case 'playpat': this.loopPat = m.pat; e.playPattern(m.pat, m.row); this.port.postMessage({ type: 'pos', ord: -1, pat: m.pat, row: m.row, playing: 2 }); break;
-      case 'mix': this.synth.psg.setMix(m.gain, m.pan); break;
+      case 'mix': this.synth.setMix(m.gain, m.pan); break;
       case 'stop': e.playStop(); this.port.postMessage({ type: 'pos', ord: e.ordpos, row: e.row, playing: 0 }); break;
       case 'jam': e.jam(m.ch, m.note, m.iv, m.fl, m.par, m.cut); break;
       case 'jamdata': // preview an instrument that is not in the song: it uses the spare slot 0
         e.data.set(m.bytes, 160); e.setInstr(e.ch[m.ch], 0); e.jam(m.ch, m.note, 0, 0, 0, m.cut); break;
       case 'sfx': e.sfx(m.ins, m.note, m.ch); break;          // like the game replayer's mtk_sfx
       case 'sfxstop': e.sfxStop(); break;
-      case 'jamoff': if (!e.playing) e.ch[m.ch].active = 0; break;
-      case 'mute': e.ch.forEach((c, i) => { c.mute = m.mute[i] ? 1 : 0; }); break;
+      case 'jamoff': if (!e.playing) e.voice(m.ch).active = 0; break;
+      case 'mute': [...e.ch, ...e.scc].forEach((c, i) => { c.mute = m.mute[i] ? 1 : 0; }); break;
       case 'hz': this.synth.setHz(m.hz); break;
       case 'volume': this.volume = m.volume; break;
     }

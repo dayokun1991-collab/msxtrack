@@ -171,8 +171,9 @@ export function songToMidi(song, { hz = 60, rowsPerBeat = 4 } = {}) {
   const tempos = [];
   let tick = 0, speed = song.speed;
   tempos.push({ tick: 0, speed });
-  const playing = [null, null, null];   // per voice: { key, note }
-  const insNow = [0, 0, 0];
+  const NV = song.usesScc() ? 8 : 3;   // the SCC voices D-H too, when the song has them
+  const playing = new Array(NV).fill(null);   // per voice: { key, note }
+  const insNow = new Array(NV).fill(0);
   const add = (key, ev) => { if (!events.has(key)) events.set(key, []); events.get(key).push(ev); };
   const stopVoice = (v) => {
     const p = playing[v];
@@ -182,7 +183,7 @@ export function songToMidi(song, { hz = 60, rowsPerBeat = 4 } = {}) {
     const pat = song.order(pos);
     let last = song.patlen;
     for (let r = 0; r < last; r++) {
-      for (let v = 0; v < 3; v++) {
+      for (let v = 0; v < NV; v++) {
         const c = song.getCell(pat, r, v);
         if (c.ins) insNow[v] = c.ins;
         if (c.fx === 0xf && c.param) { speed = c.param; tempos.push({ tick, speed }); }
@@ -199,7 +200,7 @@ export function songToMidi(song, { hz = 60, rowsPerBeat = 4 } = {}) {
       tick += tpr;
     }
   }
-  for (let v = 0; v < 3; v++) stopVoice(v);
+  for (let v = 0; v < NV; v++) stopVoice(v);
 
   const vlq = (n) => { const out = [n & 127]; while ((n >>= 7)) out.unshift((n & 127) | 128); return out; };
   const text = (s) => Array.from(s, (ch) => ch.charCodeAt(0) & 127);
@@ -222,7 +223,7 @@ export function songToMidi(song, { hz = 60, rowsPerBeat = 4 } = {}) {
   let ch = 0;
   for (const key of keys) {
     const [v, i] = key.split(':').map(Number);
-    const nm = `${'ABC'[v]} ${song.insName(i) || `INS ${i}`}`;
+    const nm = `${'ABCDEFGH'[v]} ${song.insName(i) || `INS ${i & 15}`}`;
     const list = [{ tick: 0, bytes: [0xff, 0x03, ...vlq(nm.length), ...text(nm)] }];
     for (const e of events.get(key)) list.push({ tick: e.tick, bytes: [(e.on ? 0x90 : 0x80) | ch, e.note, e.on ? e.vel : 64] });
     list.sort((a, c) => a.tick - c.tick || (a.bytes[0] & 0xf0) - (c.bytes[0] & 0xf0));   // offs before ons

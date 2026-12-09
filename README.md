@@ -201,6 +201,9 @@ the trailer); the MTKPLAY replayer plays them.
 | Chunk | Content |
 |-------|---------|
 | `FX2 ` | a second effect column: N × 64 rows × 3 channels × (`effect | 40h`, parameter). It is applied after the cell's note and first effect. |
+| `SCCI` | SCC instruments: 16 × 96 bytes, laid out like the PSG ones (slot 0 unused). A step's noise byte is its waveform (0–31); the noise and envelope flags do nothing. |
+| `SCCW` | SCC waveforms: 32 × 32 signed bytes. |
+| `SCCP` | SCC patterns: N × 64 rows × 5 voices (D–H) × 4 bytes, cells like the PSG ones, one effect column. |
 | `SMPL` | sample drums: a count (1–15), then per sample its length in samples (2 bytes) and the 4-bit levels, two a byte, high nibble first. An instrument plays sample *k* when its envelope-shape byte has *k* in the high nibble. |
 
 Tape files are the same bytes followed by a one-byte checksum.
@@ -279,6 +282,16 @@ https://dayokun1991-collab.github.io/msxtrack/app/
     longer than 16 steps (the chain and its length are shown).
   * *F (fine) flag* per step: the sweep value becomes a fixed offset for
     that step, for pitch changes finer than a semitone.
+* **Konami SCC** (Browser → Song → *Konami SCC: voices D–H*): the five
+  wavetable voices of the SCC cartridge (Nemesis 2, Space Manbow…) next to
+  the three PSG voices: in the tracker (scroll sideways), channel rack,
+  piano roll, mixer and playlist. They have their own 15 instruments (the
+  *SCC D–H* tab in the instrument list), which pick one of 32 waveforms per
+  step; draw a waveform in the channel settings or load a shape. As on the
+  chip, voice H plays voice G's waveform. The SCC voices play in the
+  Studio, the WAV/MP3, VGM (K051649) and MIDI exports, the .ROM export and
+  MTKPLAY (with an SCC cartridge in any slot); the cartridge tracker plays
+  only the PSG part.
 * **Sample drums** (*Sample drum* in the channel settings): an instrument
   can start a 4-bit sample when it plays a note: a drum from the built-in
   kit (kick, snare, clap, hats, tom, rim, crash, cowbell, a "hey") or any
@@ -363,11 +376,17 @@ the tracker's own engine, so songs sound exactly as they do in the editor:
 the test suite checks that the replayer and the tracker write identical PSG
 registers frame by frame.
 
-* About 2.5KB of code and tables, plus 198 bytes of RAM wherever you like.
+* About 3.5KB of code and tables, plus about 700 bytes of RAM (`MTK_RAMSIZE`)
+  anywhere outside page 2.
 * It plays the song extensions too: groove, chained instruments, fine
   pitch and the second effect column (`test/replayer/ext_equiv.mjs` checks
   them against the web engine in openMSX), and sample drums
   (`smp_equiv.mjs` checks every sample write and its timing).
+* Konami SCC voices: `mtk_init` finds an SCC cartridge in any slot (also
+  in a slot expander) and plays voices D–H on it; `scc_equiv.mjs` checks
+  the SCC's registers and waveforms against the web engine every frame,
+  on an MSX1 and on an MSX2 with the SCC behind a slot expander. Without
+  an SCC the PSG part plays as usual.
 * While a sample drum plays, `mtk_frame` spends about 45,000 T-states
   (¾ of a frame) writing it: call it from the interrupt with time to spare,
   or leave samples out of game music.
@@ -378,7 +397,7 @@ registers frame by frame.
 * Every label starts with `mtk_`, so it won't clash with your own names.
 
 ```z80
-MTK_RAM equ 0E000h              ; 198 bytes of RAM for the replayer
+MTK_RAM equ 0E000h              ; MTK_RAMSIZE bytes of RAM for the replayer
         include "mtkplay.asm"
 
         ld hl,song              ; a .MTK file saved by MSXTRACK

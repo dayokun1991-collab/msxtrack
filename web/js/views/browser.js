@@ -1,9 +1,9 @@
 // Browser: song settings, instruments, patterns and example songs.
-import { MAXPAT, Song, INSSZ } from '../mtk.js';
+import { MAXPAT, Song, INSSZ, SCCINS } from '../mtk.js';
 import { PRESETS, CATEGORIES, presetBytes } from '../presets.js';
 import {
   app, $, hex, edit, registerView, renderAll, setVal, insColor, patColor, jam, jamOff,
-  loadSong, fetchSong, confirmDiscard, showStatus, songChanged, pushUndo, jamPreset,
+  loadSong, fetchSong, confirmDiscard, showStatus, songChanged, pushUndo, jamPreset, setScc, isSccIns, insLabel,
 } from '../core.js';
 import { setIns } from './instrument.js';
 import { setChannelIns, addChannel } from './rack.js';
@@ -14,6 +14,7 @@ function render() {
   setVal('song-speed', s.speed);
   setVal('song-rows', s.patlen);
   if (document.activeElement !== $('song-groove')) $('song-groove').value = s.groove.join(' ');
+  $('song-scc').checked = app.scc;
   const secs = (s.length * s.patlen * s.rowTicks) / (app.hz === 50 ? 50.159 : 59.923);
   $('song-info').textContent = `${s.length} positions · ${Math.floor(secs / 60)}:${String(Math.round(secs % 60)).padStart(2, '0')} long`;
   renderInsList();
@@ -22,12 +23,29 @@ function render() {
 }
 
 function renderInsList() {
+  const bank = isSccIns(app.ins) ? SCCINS : 0;
+  $('ins-bank').hidden = !app.scc;
+  document.querySelectorAll('#ins-bank [data-bank]').forEach((b) => b.setAttribute('aria-checked', +b.dataset.bank === bank));
   let h = '';
-  for (let i = 1; i < 16; i++) {
-    h += `<button role="option" aria-selected="${i === app.ins}" class="${i === app.ins ? 'sel' : ''}" data-i="${i}" style="--c:${insColor(i)}"><b>${hex(i, 1)}</b>${app.song.insName(i) || '&nbsp;'}</button>`;
+  for (let k = 1; k < 16; k++) {
+    const i = bank + k;
+    h += `<button role="option" aria-selected="${i === app.ins}" class="${i === app.ins ? 'sel' : ''}${bank ? ' scc' : ''}" data-i="${i}" style="--c:${insColor(i)}"><b>${hex(k, 1)}</b>${app.song.insName(i) || '&nbsp;'}</button>`;
   }
   $('ins-list').innerHTML = h;
 }
+$('ins-bank').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-bank]');
+  if (b) setIns(+b.dataset.bank + (app.ins & 15 || 1));
+});
+$('song-scc').addEventListener('change', (e) => {
+  if (!e.target.checked && app.song.usesScc()) {
+    e.target.checked = true;
+    showStatus('The song has notes on voices D–H: clear them first to switch the SCC off');
+    return;
+  }
+  setScc(e.target.checked);
+  showStatus(e.target.checked ? 'SCC voices D–H are on: they have their own instruments (SCC tab)' : 'SCC voices off');
+});
 
 function renderPatList() {
   const s = app.song;
@@ -57,7 +75,8 @@ $('ins-list').addEventListener('pointerdown', (e) => {
   if (!b || e.button !== 0) return;
   const i = +b.dataset.i, x0 = e.clientX, y0 = e.clientY;
   dragged = false;
-  jam((app.octave) * 12 + 1, 0, 0xff, i);   // a short preview, like clicking a sample in FL
+  const pv = isSccIns(i) ? 3 : 0;                 // an SCC instrument plays on voice D
+  jam((app.octave) * 12 + 1, pv, 0xff, i);   // a short preview, like clicking a sample in FL
   let ghost = null, target = null;
   const mark = (el, cls) => {
     document.querySelectorAll('.drop-line, .drop-add').forEach((x) => x.classList.remove('drop-line', 'drop-add'));
@@ -77,7 +96,7 @@ $('ins-list').addEventListener('pointerdown', (e) => {
     if (!dragged && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
     if (!dragged) {
       dragged = true;
-      jamOff(0);
+      jamOff(pv);
       ghost = document.createElement('div');
       ghost.className = 'drag-ghost';
       ghost.textContent = `♪ ${app.song.insName(i) || `Instrument ${hex(i, 1)}`}`;
@@ -95,7 +114,7 @@ $('ins-list').addEventListener('pointerdown', (e) => {
   const up = (ev) => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
-    jamOff(0);
+    jamOff(pv);
     if (!dragged) return;
     ghost.remove();
     document.body.classList.remove('dragging-ins');
@@ -174,10 +193,11 @@ function renderLibrary() {
     `<div class="lib-item${k === lib.sel ? ' sel' : ''}" role="option" aria-selected="${k === lib.sel}">` +
     `<button data-k="${k}" title="Click to hear it">${p.name}</button>` +
     `<button class="lib-use" data-use="${k}" title="Put this sound in instrument ${hex(app.ins, 1)}">Use</button></div>`).join('');
-  $('lib-target').textContent = `${hex(app.ins, 1)} ${app.song.insName(app.ins) || ''}`.trim();
+  $('lib-target').textContent = isSccIns(app.ins) ? 'a PSG instrument (select one)' : `${insLabel(app.ins)} ${app.song.insName(app.ins) || ''}`.trim();
 }
 
 function useSound(p) {
+  if (isSccIns(app.ins)) { showStatus('Library sounds are PSG instruments: select a PSG instrument (A–C) first'); return; }
   const o = app.song.insOffset(app.ins);
   const changed = edit(() => {
     if (p.bytes.every((b, i) => b === app.song.data[o + i])) return false;

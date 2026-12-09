@@ -228,7 +228,7 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   for (let i = 44; i < w.length - 4; i += 4) diff += Math.abs(w.readInt16LE(i) - w.readInt16LE(i + 2));
   check('left and right differ', diff > 1e6, `${diff}`);
   await page.click('.mx-strip[data-v="1"] .mx-solo');
-  check('solo mutes the other voices', JSON.stringify(await ev(() => window.msxtrack.app.mute)) === '[true,false,true]');
+  check('solo mutes the other voices (and leaves the hidden SCC voices alone)', JSON.stringify(await ev(() => window.msxtrack.app.mute)) === '[true,false,true,false,false,false,false,false]');
 
   // ---- channel settings: the knobs style ----
   await page.locator('#ins-list button[data-i="2"]').click();

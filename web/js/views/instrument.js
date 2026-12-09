@@ -1,9 +1,11 @@
 // Channel settings: the instrument / sound-effect editor.
-import { NSMP, SMPMAX, STEPS, clamp, I_LEN, I_LOOP, I_SPEED, I_SHAPE, I_EMODE, I_EPERL, I_EPERH, I_NEXT, INSSZ } from '../mtk.js';
+import { NSMP, SMPMAX, STEPS, NWAVES, SCCINS, clamp, I_LEN, I_LOOP, I_SPEED, I_SHAPE, I_EMODE, I_EPERL, I_EPERH, I_NEXT, INSSZ } from '../mtk.js';
 import { SHAPES } from '../hints.js';
 import {
   app, $, hex, edit, registerView, renderAll, emit, songChanged, pushUndo, showStatus, setVal, jam, jamOff, insColor, saveUI,
+  isSccIns, insLabel,
 } from '../core.js';
+import { WAVES } from '../sccdefaults.js';
 import { renderKnobs } from './insknobs.js';
 import { KIT, kitSample, toLevels, resample, levelToAudio, SMP_RATE } from '../samples.js';
 
@@ -15,8 +17,10 @@ const STEP_ROWS = [
 const FLAGS = [{ bit: 1, label: 'T', title: 'Tone on' }, { bit: 2, label: 'N', title: 'Noise on' }, { bit: 4, label: 'E', title: 'Hardware envelope' },
   { bit: 8, label: 'F', title: 'Fine pitch: SWP is a fixed offset on this step, not added up every tick' }];
 
+// 1-15: a PSG instrument; SCCINS + 1-15: an SCC instrument
 export function setIns(i) {
-  app.ins = clamp(i, 1, 15);
+  app.ins = i > SCCINS ? clamp(i, SCCINS + 1, SCCINS + 15) : clamp(i, 1, 15);
+  if (isSccIns(app.ins)) app.wave = app.song.stepByte(app.ins, 0, 3) & 31;
   renderAll();
 }
 
@@ -37,12 +41,21 @@ document.querySelector('.ins-ui').addEventListener('click', (e) => {
 
 function render() {
   const s = app.song, i = app.ins;
-  $('ins-title').textContent = `${hex(i, 1)} ${s.insName(i)}`;
+  const scc = isSccIns(i);
+  $('ins-title').textContent = `${scc ? 'SCC ' : ''}${insLabel(i)} ${s.insName(i)}`;
   $('ins-title').style.color = insColor(i);
+  document.querySelector('.instr').classList.toggle('scc', scc);
   setVal('ins-name', s.insName(i));
   renderNext();
-  renderSample();
-  if (app.insUi === 'knobs') { renderKnobs(); markStep(app.shownStep); return; }
+  if (scc) {                         // SCC: the classic editor, with the waveform
+    $('ins-classic').hidden = false;
+    $('ins-knobs').hidden = true;
+  } else {
+    $('ins-classic').hidden = app.insUi !== 'classic';
+    $('ins-knobs').hidden = app.insUi !== 'knobs';
+    renderSample();
+  }
+  if (app.insUi === 'knobs' && !scc) { renderKnobs(); markStep(app.shownStep); return; }
   setVal('ins-len', s.insByte(i, I_LEN));
   setVal('ins-speed', s.insByte(i, I_SPEED));
   setVal('ins-eper', s.insByte(i, I_EPERL) | (s.insByte(i, I_EPERH) << 8));
@@ -57,19 +70,101 @@ function render() {
   shape.value = s.insByte(i, I_SHAPE) & 15;
   $('ins-emode').value = Math.min(4, s.insByte(i, I_EMODE));
   renderSteps();
+  if (scc) renderWave();
 }
+
+// ---- SCC waveforms ----
+function renderWave() {
+  const sel = $('wave-num'), s = app.song;
+  app.wave = clamp(app.wave ?? 0, 0, NWAVES - 1);
+  // which instruments use each waveform
+  const users = Array.from({ length: NWAVES }, () => []);
+  for (let k = 1; k < 16; k++) {
+    const i = SCCINS + k, len = s.insByte(i, I_LEN);
+    for (let st = 0; st < len; st++) { const w = s.stepByte(i, st, 3) & 31; if (!users[w].includes(k)) users[w].push(k); }
+  }
+  sel.innerHTML = Array.from({ length: NWAVES }, (_, w) => `<option value="${w}">${w}${users[w].length ? ` · used by ${users[w].map((k) => hex(k, 1)).join(' ')}` : ''}</option>`).join('');
+  sel.value = app.wave;
+  const pre = $('wave-preset');
+  if (pre.options.length < 2) WAVES.forEach(([name, w], k) => { if (w.some((x) => x)) pre.add(new Option(name, k)); });
+  pre.value = '';
+  drawWave();
+}
+
+function drawWave() {
+  const cv = $('wave-canvas');
+  if (!cv.getContext) return;
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height, v = app.song.getWave(app.wave);
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(255,255,255,.15)';
+  g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
+  g.fillStyle = insColor(app.ins);
+  const bw = W / 32;
+  v.forEach((x, k) => {
+    const y = H / 2 - (x / 128) * (H / 2);
+    g.fillRect(k * bw + 1, Math.min(y, H / 2), bw - 2, Math.max(2, Math.abs(y - H / 2)));
+  });
+}
+
+$('wave-num').addEventListener('change', (e) => { app.wave = +e.target.value; drawWave(); });
+$('wave-preset').addEventListener('change', (e) => {
+  if (e.target.value === '') return;
+  const [name, w] = WAVES[+e.target.value];
+  edit(() => { app.song.setWave(app.wave, w); });
+  emit('onInsChanged');
+  showStatus(`Waveform ${app.wave}: ${name}`);
+});
+$('wave-hear').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  jam(app.octave * 12 + 1, 3);
+  const up = () => { jamOff(3); window.removeEventListener('pointerup', up); };
+  window.addEventListener('pointerup', up);
+});
+// draw: one undo step per stroke
+$('wave-canvas').addEventListener('pointerdown', (e) => {
+  const cv = e.currentTarget, before = app.song.data.slice();
+  cv.setPointerCapture(e.pointerId);
+  let last = null;
+  const at = (ev) => {
+    const b = cv.getBoundingClientRect();
+    const k = clamp(Math.floor(((ev.clientX - b.left) / b.width) * 32), 0, 31);
+    const y = clamp(Math.round((0.5 - (ev.clientY - b.top) / b.height) * 256), -128, 127);
+    const w = app.song.getWave(app.wave);
+    // fill between the last point and this one, so a fast stroke leaves no gaps
+    const from = last ?? [k, y];
+    const n = Math.abs(k - from[0]);
+    for (let j = 0; j <= n; j++) {
+      const kk = n ? from[0] + Math.sign(k - from[0]) * j : k;
+      w[kk] = n ? Math.round(from[1] + (y - from[1]) * (j / n)) : y;
+    }
+    app.song.setWave(app.wave, w);
+    last = [k, y];
+    drawWave();
+    songChanged();
+  };
+  at(e);
+  const move = (ev) => at(ev);
+  const up = () => {
+    cv.removeEventListener('pointermove', move);
+    cv.removeEventListener('pointerup', up);
+    if (before.some((b, i) => b !== app.song.data[i])) pushUndo(before);
+    renderWave();
+  };
+  cv.addEventListener('pointermove', move);
+  cv.addEventListener('pointerup', up);
+});
 
 // "then play": a chained instrument continues after the last step (more than 16 steps)
 function renderNext() {
-  const s = app.song, i = app.ins, sel = $('ins-next');
+  const s = app.song, i = app.ins, sel = $('ins-next'), bank = isSccIns(i) ? SCCINS : 0;
   let h = '<option value="0">nothing (loop or hold)</option>';
-  for (let k = 1; k < 16; k++) h += `<option value="${k}">${hex(k, 1)} ${s.insName(k) || ''}${k === i ? ' (itself)' : ''}</option>`;
+  for (let k = 1; k < 16; k++) h += `<option value="${k}">${hex(k, 1)} ${s.insName(bank + k) || ''}${bank + k === i ? ' (itself)' : ''}</option>`;
   sel.innerHTML = h;
   sel.value = s.insByte(i, I_NEXT) & 15;
-  // the whole chain, as the player will follow it
-  const seen = [i];
+  // the whole chain, as the player will follow it (in the same bank)
+  const seen = [i & 15];
   let n = s.insByte(i, I_NEXT) & 15, total = s.insByte(i, I_LEN);
-  while (n && !seen.includes(n)) { seen.push(n); total += s.insByte(n, I_LEN); n = s.insByte(n, I_NEXT) & 15; }
+  while (n && !seen.includes(n)) { seen.push(n); total += s.insByte(bank + n, I_LEN); n = s.insByte(bank + n, I_NEXT) & 15; }
   $('ins-chain').textContent = seen.length > 1
     ? `${seen.map((k) => hex(k, 1)).join(' → ')}${n ? ` → ${hex(n, 1)} …` : ''}: ${total} steps${n ? ', then round again' : ''}`
     : '';
@@ -133,7 +228,9 @@ function renderSteps() {
     const v = s.stepByte(i, k, 0) & 15;
     h += `<div class="bar${k >= len ? ' off' : ''}" data-step="${k}" title="Volume ${v}"><i style="height:${(v / 15) * 100}%"></i><span>${hex(v, 1)}</span></div>`;
   }
-  for (const r of STEP_ROWS) {
+  const scc = isSccIns(i);
+  for (const r0 of STEP_ROWS) {
+    const r = scc && r0.key === 3 ? { ...r0, label: 'WAV', title: 'SCC waveform 0-31 for this step' } : r0;
     h += `<span class="lab" title="${r.title}">${r.label}</span>`;
     for (let k = 0; k < STEPS; k++) {
       let v = s.stepByte(i, k, r.key);
@@ -143,6 +240,7 @@ function renderSteps() {
     }
   }
   for (const f of FLAGS) {
+    if (scc && (f.bit === 2 || f.bit === 4)) continue;   // the SCC has no noise or envelope
     h += `<span class="lab" title="${f.title}">${f.label}</span>`;
     for (let k = 0; k < STEPS; k++) {
       const on = !!(s.stepByte(i, k, 4) & f.bit);
@@ -159,7 +257,7 @@ function markStep(step) {
 }
 
 function onLevels(m) {
-  const st = m.ch.findIndex((c) => c.active && c.ins === app.ins);
+  const st = m.ch.findIndex((c, v) => c.active && c.ins + (v >= 3 ? SCCINS : 0) === app.ins);
   const step = st >= 0 ? m.ch[st].step : -1;
   if (step !== app.shownStep) { app.shownStep = step; markStep(step); }
 }
@@ -279,14 +377,15 @@ steps.addEventListener('pointerdown', (e) => {
 
 $('ins-test').addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  jam((app.octave - 1) * 12 + 1, 0);
-  const up = () => { jamOff(0); window.removeEventListener('pointerup', up); };
+  const v = isSccIns(app.ins) ? 3 : 0;
+  jam((app.octave - 1) * 12 + 1, v);
+  const up = () => { jamOff(v); window.removeEventListener('pointerup', up); };
   window.addEventListener('pointerup', up);
 });
 $('ins-copy').onclick = () => {
   const o = app.song.insOffset(app.ins);
   app.clipIns = app.song.data.slice(o, o + 96);
-  showStatus(`Instrument ${hex(app.ins, 1)} copied`);
+  showStatus(`Instrument ${insLabel(app.ins)} copied`);
 };
 $('ins-paste').onclick = () => {
   if (!app.clipIns) { showStatus('Copy an instrument first'); return; }

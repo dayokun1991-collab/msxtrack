@@ -6,7 +6,7 @@ import {
   NOTE_OFF, PATBASE, PATSIZE, ROWSZ, MAXPAT, S_SPEED, S_PATLEN, S_LEN, S_LOOP,
   S_ORDERS, S_INSTR, INSSZ, I_LEN, I_LOOP, I_SPEED, I_SHAPE, I_EMODE, I_EPERL,
   I_EPERH, I_STEPS, STEPSZ, I_NEXT, S_GROOVE, FX2BASE, FX2SIZE, FX2ROW,
-  SMPBASE, SMPDATA, SMPMAX, NSMP,
+  SMPBASE, SMPDATA, SMPMAX, NSMP, NSCC, SCCPBASE, SCCPSIZE, SCCROW, SCCIBASE, SCCWBASE, WAVESZ,
 } from './mtk.js';
 
 // sample drums: 64 bytes (128 4-bit samples) a frame, written to the
@@ -58,18 +58,31 @@ export class Engine {
     this.sfxOn = 0; this.sfxTime = 0; this.sfxChan = 0; this.sfxCh = newChannel();
     this.smpOn = 0; this.smpCh = 0; this.smpPtr = 0; this.smpLeft = 0; this.smpLevel = 0;
     this.burst = null;             // {ch, vals}: the samples written this frame
+    // Konami SCC voices D-H: channels like the PSG ones, with their own
+    // instruments; sccReg is the chip's 9880h-988Fh (periods, volumes,
+    // enable bits) and sccWave its 4 waveforms (voice 5 shares the 4th)
+    this.insBase = S_INSTR;
+    this.curPat = 0;
+    this.scc = Array.from({ length: NSCC }, newChannel);
+    this.sccReg = new Uint8Array(16);
+    this.sccWave = Array.from({ length: 4 }, () => new Uint8Array(WAVESZ));
+    this.sccWlast = [255, 255, 255, 255];
     this.resetChans();
   }
 
   // ---- addressing ----
   patAddr(p) { if (p >= this.numpat) p = 0; return PATBASE + p * PATSIZE; }
-  insAddr(i) { return S_INSTR + (i & 255) * INSSZ; }
+  insAddr(i) { return this.insBase + (i & 255) * INSSZ; }
+  // voice 0-2 = PSG A-C, 3-7 = SCC D-H
+  voice(v) { return v < 3 ? this.ch[v] : this.scc[v - 3]; }
+  withScc(fn) { const b = this.insBase; this.insBase = SCCIBASE; try { return fn(); } finally { this.insBase = b; } }
   setInstr(c, i) { c.ins = i; c.insOff = this.insAddr(i); }
   setPatptr(pos) {
     let p = this.data[S_ORDERS + pos];
     if (p >= this.numpat) p = 0;
     this.patptr = this.patAddr(p);
     this.fx2ptr = FX2BASE + p * FX2SIZE;
+    this.curPat = p;
   }
 
   resetChans() {
@@ -80,6 +93,14 @@ export class Engine {
       this.setInstr(c, 1);
       this.ch[i] = c;
     }
+    this.withScc(() => {                    // ext_reset
+      for (let i = 0; i < NSCC; i++) {
+        const c = newChannel();
+        c.mute = this.scc[i].mute;
+        this.setInstr(c, 1);
+        this.scc[i] = c;
+      }
+    });
   }
 
   // ticks for the next row: the groove if the song has one (until an Fxx)
@@ -109,6 +130,7 @@ export class Engine {
   playPattern(pat, row) {
     this.grvPos = 0; this.grvOff = 0;
     this.fx2ptr = FX2BASE + pat * FX2SIZE;
+    this.curPat = pat < this.numpat ? pat : 0;
     this.resetChans();
     this.speed = this.data[S_SPEED];
     this.tick = 1;
@@ -132,12 +154,40 @@ export class Engine {
       }
     }
     for (const c of this.ch) this.chanTick(c);
+    this.sccTicks();
     this.first = 0;
     this.smpHold();
     if (this.sfxOn) this.sfxTick();
     const trig = this.psgUpdate();
     this.smpBurst();
     return trig;
+  }
+
+  // ---- SCC voices (the replayer's ext_row and ext_ticks) ----
+  sccRow() {
+    let a = SCCPBASE + this.curPat * SCCPSIZE + this.dispRow * SCCROW;
+    this.withScc(() => { for (const c of this.scc) { this.processCell(c, a); a += 4; } });
+  }
+  sccTicks() {
+    const r = this.sccReg, d = this.data;
+    r[15] = 0;
+    this.withScc(() => {
+      this.scc.forEach((c, v) => {
+        this.chanTick(c);
+        const per = (c.opl - 1) & 0xffff;   // SCC period = PSG period - 1
+        r[v * 2] = per & 255; r[v * 2 + 1] = per >> 8;
+        let vol = 0;
+        if ((c.omix & 1) && !c.mute) { r[15] |= 1 << v; vol = c.ovol & 15; }
+        r[10 + v] = vol;
+        if (v < 4) {                        // the step's noise byte picks the waveform
+          const w = c.onoi & 31;
+          if (w !== this.sccWlast[v]) {
+            this.sccWlast[v] = w;
+            this.sccWave[v].set(d.subarray(SCCWBASE + w * WAVESZ, SCCWBASE + (w + 1) * WAVESZ));
+          }
+        }
+      });
+    });
   }
 
   // ---- sample drums (the replayer's smp_note, smp_hold, smp_burst) ----
@@ -227,6 +277,7 @@ export class Engine {
       if (this.data[f] & 0x40) this.applyFx(c, this.data[f] & 15, this.data[f + 1]);
       f += 2;
     }
+    this.sccRow();
     this.rowFlag = 1;
     const d = this.data;
     let row;
@@ -430,12 +481,13 @@ export class Engine {
     return trig;
   }
 
-  // preview one cell on a channel (like the tracker's jam_cell)
+  // preview one cell on a voice (0-2 PSG, 3-7 SCC; like the tracker's jam_cell)
   jam(ch, note, iv, fl, par, cut = this.jamCut) {
-    const c = this.ch[ch];
+    const c = this.voice(ch);
     c.fx = 0xff; c.dly = 0; c.cut = cut & 255;
     if (!(fl & 0x80)) c.vol = 15;
     if ((fl & 15) === 9) fl &= ~0x40;
-    this.applyCell(c, note, iv, fl, par);
+    if (ch >= 3) this.withScc(() => this.applyCell(c, note, iv, fl, par));
+    else this.applyCell(c, note, iv, fl, par);
   }
 }

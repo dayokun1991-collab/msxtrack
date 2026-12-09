@@ -3,7 +3,7 @@
 // editor writes note-offs to give notes their length.
 import { noteName, NOTE_OFF, clamp } from '../mtk.js';
 import {
-  app, $, registerView, songChanged, pushUndo, insColor, jam, jamOff, voiceInstruments, saveUI, showStatus,
+  app, $, registerView, songChanged, pushUndo, insColor, jam, jamOff, voiceInstruments, saveUI, showStatus, voiceCount, isSccVoice, insForVoice, VOICE_NAMES,
 } from '../core.js';
 
 const CW = 22, RH = 12, KW = 52, NOTES = 96;
@@ -87,6 +87,11 @@ function size() {
 
 function render() {
   if (app.view !== 'roll') return;
+  if (app.rollVoice >= voiceCount()) app.rollVoice = 0;
+  const vb = document.querySelector('.pr-bar .voices'), n = voiceCount();
+  if (vb.children.length !== n) {
+    vb.innerHTML = Array.from({ length: n }, (_, v) => `<button role="radio" data-voice="${v}" class="${isSccVoice(v) ? 'scc' : ''}" title="${isSccVoice(v) ? 'SCC voice' : 'PSG voice'} ${VOICE_NAMES[v]}">${n > 3 ? '' : 'Voice '}${VOICE_NAMES[v]}</button>`).join('');
+  }
   document.querySelectorAll('.pr-bar [data-voice]').forEach((b) => b.setAttribute('aria-checked', +b.dataset.voice === app.rollVoice));
   const pi = $('pr-ins');
   pi.textContent = app.song.insName(app.ins) || `instrument ${app.ins}`;
@@ -118,7 +123,7 @@ function draw() {
     ctx.fillRect(r * CW, 0, 1, h);
   }
   // ghost notes of the other voices
-  for (let v = 0; v < 3; v++) {
+  for (let v = 0; v < voiceCount(); v++) {
     if (v === app.rollVoice) continue;
     ctx.fillStyle = 'rgba(255,255,255,.10)';
     for (const n of voiceNotes(app.pat, v)) ctx.fillRect(n.row * CW + 1, yOf(n.note) + 1, n.len * CW - 2, RH - 2);
@@ -377,7 +382,7 @@ gridCv.addEventListener('pointerdown', (e) => {
     mode = 'draw';
     const len = Math.min(lastLen, room(p, v, h.row));
     n0 = { row: h.row, len, note: h.note };
-    place(p, v, h.row, len, { note: h.note, ins: app.ins, vol: null, fx: null, param: 0 });
+    place(p, v, h.row, len, { note: h.note, ins: insForVoice(app.ins, v), vol: null, fx: null, param: 0 });
     jam(h.note, v, 10);
     songChanged();
     select([h.row]);
@@ -515,7 +520,7 @@ document.querySelector('.pr-bar .voices').addEventListener('click', (e) => {
   sel.clear();
   saveUI();
   render();
-  showStatus(`Piano roll: voice ${'ABC'[app.rollVoice]}`);
+  showStatus(`Piano roll: voice ${VOICE_NAMES[app.rollVoice]}${isSccVoice(app.rollVoice) ? ' (SCC)' : ''}`);
 });
 
 export function resetRollScroll() { didScroll = false; sel.clear(); }

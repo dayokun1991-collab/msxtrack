@@ -2,6 +2,7 @@
 // worklet for live playback and by the exporter for offline rendering.
 import { Engine, burstTimes } from './engine.js';
 import { PSG } from './psg.js';
+import { SCC } from './scc.js';
 import { S_LEN } from './mtk.js';
 
 export class Synth {
@@ -9,6 +10,7 @@ export class Synth {
     this.sampleRate = sampleRate;
     this.engine = new Engine(data);
     this.psg = new PSG(sampleRate);
+    this.scc = new SCC(sampleRate);
     this.setHz(hz);
     this.untilFrame = 0;
     this.writes = [];           // sample drum writes in this frame: [sample position, reg, value]
@@ -28,11 +30,21 @@ export class Synth {
 
   setSong(data) { this.engine.data.set(data); }
 
+  // mixer: gain and pan per voice (0-2 PSG, 3-7 SCC)
+  setMix(gain, pan) {
+    this.psg.setMix(gain.slice(0, 3), pan.slice(0, 3));
+    this.scc.setMix(gain.slice(3), pan.slice(3));
+  }
+
   frame() {
     const e = this.engine;
     const trig = e.frame();
     for (let r = 0; r < 13; r++) this.psg.write(r, e.reg[r]);
     if (trig) this.psg.write(13, e.reg[13]);
+    const r = e.sccReg, scc = this.scc;          // the SCC voices
+    for (let v = 0; v < 5; v++) { scc.freq[v] = r[v * 2] | ((r[v * 2 + 1] & 15) << 8); scc.vol[v] = r[10 + v] & 15; }
+    scc.enable = r[15];
+    for (let w = 0; w < 4; w++) scc.setWave(w, e.sccWave[w]);
     this.writes.length = 0; this.wpos = 0; this.sinceFrame = 0;
     const b = e.burst;
     if (b) {                    // sample drums: each sample at its own time in the frame
@@ -61,6 +73,7 @@ export class Synth {
       let k = Math.min(n - i, Math.ceil(this.untilFrame));
       if (this.wpos < w.length) k = Math.max(1, Math.min(k, Math.ceil(w[this.wpos][0] - this.sinceFrame)));
       this.psg.render(outL, outR, i, k);
+      this.scc.render(outL, outR, i, k);
       this.untilFrame -= k;
       this.sinceFrame += k;
       i += k;

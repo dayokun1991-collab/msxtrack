@@ -1,5 +1,6 @@
 // Shared state, audio, undo and storage for all the windows of MSXTRACK Web.
-import { Song, clamp, NINS, MAXPAT } from './mtk.js';
+import { Song, clamp, NINS, MAXPAT, NVOICES, SCCINS } from './mtk.js';
+import { sccDefaults } from './sccdefaults.js';
 
 export const $ = (id) => document.getElementById(id);
 export const hex = (v, n = 2) => v.toString(16).toUpperCase().padStart(n, '0');
@@ -23,8 +24,9 @@ export const app = {
   rollVoice: 0,
   octave: 4, ins: 1, step: 1, rec: true, follow: true, hz: 60,
   playing: 0, playOrd: -1, playRow: -1, playPat: -1,
-  mute: [false, false, false],
-  mixer: { gain: [1, 1, 1], pan: [0, 0, 0] },
+  mute: new Array(NVOICES).fill(false),
+  mixer: { gain: new Array(NVOICES).fill(1), pan: new Array(NVOICES).fill(0) },
+  scc: false,                  // the Konami SCC voices D-H are shown
   rack: [],                    // channel rack: [{ ins, voice, note }]
   undo: [], redo: [],
   saved: true,
@@ -57,7 +59,28 @@ export function clampSelection() {
   app.ord = clamp(app.ord, 0, s.length - 1);
   app.pat = clamp(app.pat, 0, MAXPAT - 1);
   app.row = clamp(app.row, 0, s.patlen - 1);
-  app.ins = clamp(app.ins, 1, NINS - 1);
+  if (!app.scc && app.ins > SCCINS) app.ins -= SCCINS;
+  app.ins = app.ins > SCCINS ? clamp(app.ins, SCCINS + 1, SCCINS + NINS - 1) : clamp(app.ins, 1, NINS - 1);
+}
+
+// ---- voices: 0-2 the PSG (A-C), 3-7 the Konami SCC (D-H) when it is on ----
+export const VOICE_NAMES = 'ABCDEFGH';
+export const voiceCount = () => (app.scc ? NVOICES : 3);
+export const isSccVoice = (v) => v >= 3;
+export const isSccIns = (i) => i > SCCINS;
+// the instrument bank a voice plays from: an instrument id there with the same number
+export const insForVoice = (i, v) => ((i & 15) || 1) + (isSccVoice(v) ? SCCINS : 0);
+export const insLabel = (i) => (isSccIns(i) ? `S${hex(i - SCCINS, 1)}` : hex(i, 1));
+
+// switch the SCC voices on or off (on: the song gets starting sounds if it has none)
+export function setScc(on) {
+  if (on && !app.scc) {
+    if (sccDefaults(app.song)) songChanged();
+  }
+  app.scc = !!on;
+  if (!on && (app.ch >= 3 || app.rollVoice >= 3)) { app.ch = 0; app.rollVoice = 0; }
+  saveUI();
+  renderAll();
 }
 
 // ---------------------------------------------------------------------------
@@ -131,10 +154,11 @@ export function togglePlay() { if (app.playing) stop(); else play(); }
 export async function jam(note, voice, cut = 0xff, ins = app.ins) {
   // while the song plays, a held preview would keep sounding over it: keep it short
   if (app.playing && cut === 0xff) cut = 18;
-  await audio.cmd({ type: 'jam', ch: voice, note, iv: ins << 4, fl: 0, par: 0, cut });
+  await audio.cmd({ type: 'jam', ch: voice, note, iv: (ins & 15) << 4, fl: 0, par: 0, cut });
 }
 // preview 96 instrument bytes (a library sound) without putting them in the song
 export async function jamPreset(bytes, note, voice, cut = 0xff) {
+  if (isSccVoice(voice)) voice = 0;           // library sounds are PSG instruments
   if (app.playing && cut === 0xff) cut = 18;
   await audio.cmd({ type: 'jamdata', ch: voice, note, bytes: Array.from(bytes), cut });
 }
@@ -205,6 +229,7 @@ export function loadSong(song, label, rack = null) {
   app.pat = song.order(0);
   app.saved = true;
   app.rack = rack || deriveRack(song);
+  if (song.usesScc()) app.scc = true;
   audio.send({ type: 'song', data: song.data });
   autosave();
   saveUI();
@@ -241,7 +266,7 @@ export function deriveRack(song) {
   const combos = new Map();
   for (let p = 0; p < MAXPAT; p++) {
     if (song.patternEmpty(p)) continue;
-    for (let v = 0; v < 3; v++) {
+    for (let v = 0; v < NVOICES; v++) {
       let ins = 0;
       for (let r = 0; r < song.patlen; r++) {
         const c = song.getCell(p, r, v);
@@ -301,7 +326,7 @@ export function restoreSong() {
 export function saveUI() {
   try {
     localStorage.setItem(UI_KEY, JSON.stringify({
-      rack: app.rack, mixer: app.mixer, view: app.view, mode: app.mode, rollVoice: app.rollVoice, insUi: app.insUi,
+      rack: app.rack, mixer: app.mixer, view: app.view, mode: app.mode, rollVoice: app.rollVoice, insUi: app.insUi, scc: app.scc,
     }));
   } catch { /* storage unavailable */ }
 }

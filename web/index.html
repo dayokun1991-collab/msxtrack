@@ -70,11 +70,16 @@
           <label class="field">Speed <input id="song-speed" type="number" min="1" max="31" title="Frames per row (lower = faster)"></label>
           <label class="field">Steps <input id="song-rows" type="number" min="1" max="64" title="Steps (rows) per pattern"></label>
         </div>
+        <label class="check" title="The Konami SCC sound cartridge (as in Nemesis 2 and Space Manbow): 5 more voices, D-H, that play 32-step waveforms. On a real MSX the SCC cartridge must be in a slot."><input type="checkbox" id="song-scc"> Konami SCC: voices D–H</label>
         <label class="field">Groove <input id="song-groove" placeholder="off – e.g. 8 4 for swing" spellcheck="false" title="Frames per row, taking turns (up to 8 numbers). Replaces Speed while set; empty = off"></label>
         <p class="note" id="song-info"></p>
       </details>
       <details open>
         <summary>Instruments</summary>
+        <div class="voices ins-bank" id="ins-bank" role="radiogroup" aria-label="Instrument bank" hidden>
+          <button role="radio" data-bank="0" title="Instruments for the PSG voices A-C">PSG A–C</button>
+          <button role="radio" data-bank="16" title="Instruments for the SCC voices D-H">SCC D–H</button>
+        </div>
         <div class="ins-list" id="ins-list" role="listbox" aria-label="Instruments"></div>
         <p class="note">Click to select (the piano keys play it). Drag onto a channel rack line to give it this instrument, or onto the rack to add a line.</p>
       </details>
@@ -171,13 +176,10 @@
           <span class="stepper" title="Octave ([ and ])">Oct <button id="oct-dn" aria-label="Octave down">−</button><output id="oct">4</output><button id="oct-up" aria-label="Octave up">+</button></span>
           <span class="stepper" title="Rows to move after typing (- and =)">Step <button id="step-dn" aria-label="Smaller step">−</button><output id="step">1</output><button id="step-up" aria-label="Bigger step">+</button></span>
         </div>
-        <div class="chan-head">
-          <span class="rn"></span>
-          <div class="ch" data-ch="0"><span>A</span><meter min="0" max="16" value="0"></meter></div>
-          <div class="ch" data-ch="1"><span>B</span><meter min="0" max="16" value="0"></meter></div>
-          <div class="ch" data-ch="2"><span>C</span><meter min="0" max="16" value="0"></meter></div>
+        <div class="trk-scroll" id="trk-scroll">
+          <div class="chan-head" id="chan-head"></div>
+          <div class="grid" id="grid" tabindex="0" role="grid" aria-label="Tracker: type notes with the computer keyboard"></div>
         </div>
-        <div class="grid" id="grid" tabindex="0" role="grid" aria-label="Tracker: type notes with the computer keyboard"></div>
         <div class="hint" id="hint" aria-live="polite"></div>
         <div class="piano" id="piano" aria-label="Piano"></div>
       </div>
@@ -200,7 +202,7 @@
         <label class="field">Loop <select id="ins-loop"></select></label>
         <label class="field">Speed <input id="ins-speed" type="number" min="1" max="63" title="Frames per step"></label>
       </div>
-      <div class="fields">
+      <div class="fields psg-only">
         <label class="field">Envelope <select id="ins-shape"></select></label>
         <label class="field">Env. pitch <select id="ins-emode">
           <option value="0">Fixed period</option><option value="1">Note, octave down</option>
@@ -210,6 +212,15 @@
       </div>
       <div class="steps" id="steps"></div>
       <p class="note">Drag the volume bars. Values: click and type, or use the mouse wheel.</p>
+      <div class="scc-only wave-edit" id="wave-edit">
+        <div class="fields">
+          <label class="field" title="The WAV row picks a waveform for each step">Waveform <select id="wave-num"></select></label>
+          <label class="field">Shape <select id="wave-preset"><option value="">Load a shape…</option></select></label>
+          <button id="wave-hear" class="play" title="Hear this instrument">▶</button>
+        </div>
+        <canvas id="wave-canvas" width="512" height="128" title="Draw the waveform: 32 steps, -128 to 127" aria-label="Waveform editor"></canvas>
+        <p class="note">Draw to change the waveform: every SCC instrument that uses it changes too. Voice H plays voice G's waveform (one chip limit).</p>
+      </div>
       </div>
       <div id="ins-knobs" hidden>
         <div class="knobs" id="kn-sound" aria-label="Sound"></div>
@@ -227,11 +238,11 @@
         <label class="field" title="After its last step, carry on with another instrument's steps: chain instruments for sounds longer than 16 steps">Then play <select id="ins-next"></select></label>
         <span class="note" id="ins-chain"></span>
       </div>
-      <div class="fields">
+      <div class="fields psg-only">
         <label class="field" title="Play a sampled drum through this voice's volume register when a note starts (the note's pitch does not change it)">Sample drum <select id="ins-smp"></select></label>
         <span class="note" id="smp-info"></span>
       </div>
-      <div class="smp-edit" id="smp-edit" hidden>
+      <div class="smp-edit psg-only" id="smp-edit" hidden>
         <canvas id="smp-wave" width="480" height="56" title="The sample as the MSX plays it: 16 volume levels"></canvas>
         <div class="btnrow">
           <select id="smp-kit" title="Put a drum from the built-in kit in this sample slot"><option value="">Built-in drum…</option></select>

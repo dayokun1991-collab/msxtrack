@@ -1,6 +1,6 @@
 // Playlist: the song's order list as pattern blocks on a timeline.
 import { ORDMAX } from '../mtk.js';
-import { app, $, hex, edit, registerView, renderAll, patColor, showStatus } from '../core.js';
+import { app, $, hex, edit, registerView, renderAll, patColor, showStatus, voiceCount } from '../core.js';
 
 const BW = 64;                       // block width in pixels
 const lane = $('pl-lane'), ruler = $('pl-ruler'), head = $('pl-head'), scroller = $('pl-scroll');
@@ -31,8 +31,8 @@ function render() {
 function drawPreview(cv, p) {
   const s = app.song, ctx = cv.getContext('2d'), w = cv.width, h = cv.height, len = s.patlen;
   ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = 'rgba(255,255,255,.85)';
-  for (let v = 0; v < 3; v++) {
+  for (let v = 0; v < voiceCount(); v++) {
+    ctx.fillStyle = v < 3 ? 'rgba(255,255,255,.85)' : 'rgba(150,225,255,.85)';
     for (let r = 0; r < len; r++) {
       const c = s.getCell(p, r, v);
       if (!c.note || c.note >= 97) continue;

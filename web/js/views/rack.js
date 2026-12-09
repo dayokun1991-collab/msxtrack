@@ -4,19 +4,22 @@
 import { noteName, MAXPAT, clamp } from '../mtk.js';
 import {
   app, $, hex, edit, registerView, renderAll, songChanged, pushUndo, insColor, jam, jamOff,
-  voiceInstruments, saveUI, showStatus,
+  voiceInstruments, saveUI, showStatus, VOICE_NAMES, voiceCount, isSccVoice, isSccIns, insLabel,
 } from '../core.js';
 import { setIns } from './instrument.js';
 
 const rows = $('rk-rows');
-const VOICES = ['A', 'B', 'C'];
+const VOICES = VOICE_NAMES;
+// a line moves between the voices of its own chip (PSG A-C or SCC D-H)
+const sameChip = (v) => (isSccVoice(v) ? [3, 4, 5, 6, 7] : [0, 1, 2]);
 
 function render() {
   if (app.view !== 'rack') return;
   const s = app.song, len = s.patlen, p = app.pat;
-  const insOf = [0, 1, 2].map((v) => voiceInstruments(p, v));
+  const insOf = Array.from({ length: voiceCount() }, (_, v) => voiceInstruments(p, v));
   let h = '';
   app.rack.forEach((ch, i) => {
+    if (ch.voice >= voiceCount()) return;      // SCC lines while the SCC is off
     let st = '';
     for (let r = 0; r < len; r++) {
       const c = s.getCell(p, r, ch.voice);
@@ -27,8 +30,8 @@ function render() {
       st += `<button class="st g${(r >> 2) & 1}${cls}" data-r="${r}" title="${title}" aria-pressed="${mine}"></button>`;
     }
     h += `<div class="rk-row${ch.ins === app.ins ? ' sel' : ''}" data-i="${i}" style="--c:${insColor(ch.ins)}">
-      <select class="rk-voice" aria-label="Voice" title="MSX voice">${VOICES.map((n, v) => `<option value="${v}"${v === ch.voice ? ' selected' : ''}>${n}</option>`).join('')}</select>
-      <button class="rk-name" title="Select ${s.insName(ch.ins)} (channel settings on the right)">${s.insName(ch.ins) || `Ins ${hex(ch.ins, 1)}`}</button>
+      <select class="rk-voice" aria-label="Voice" title="${isSccVoice(ch.voice) ? 'SCC voice' : 'MSX voice'}">${sameChip(ch.voice).map((v) => `<option value="${v}"${v === ch.voice ? ' selected' : ''}>${VOICES[v]}</option>`).join('')}</select>
+      <button class="rk-name${isSccIns(ch.ins) ? ' scc' : ''}" title="Select ${s.insName(ch.ins)} (channel settings on the right)">${s.insName(ch.ins) || `Ins ${insLabel(ch.ins)}`}</button>
       <span class="rk-note"><button class="rk-dn" aria-label="Lower note">−</button><span title="Note for new steps">${noteName(ch.note)}</span><button class="rk-up" aria-label="Higher note">+</button></span>
       <div class="rk-steps" style="--n:${len}">${st}</div>
       <button class="rk-roll" title="Open in the piano roll">♫</button>
@@ -165,6 +168,10 @@ rows.addEventListener('change', (e) => {
 export function setChannelIns(i, ins, all = false) {
   const ch = app.rack[i];
   if (!ch || ch.ins === ins) return;
+  if (isSccIns(ins) !== isSccVoice(ch.voice)) {
+    showStatus(isSccIns(ins) ? 'An SCC instrument plays on the SCC voices D–H: drop it on an SCC line or the empty rack' : 'A PSG instrument plays on voices A–C: drop it on a PSG line or the empty rack');
+    return;
+  }
   const old = ch.ins, v = ch.voice, s = app.song, note = ch.note;
   const other = (want) => app.rack.findIndex((c, k) => k !== i && c.voice === v && c.ins === want);
   const plays = (p, want) => {          // does this pattern play the instrument on the voice?
@@ -206,9 +213,10 @@ export function setChannelIns(i, ins, all = false) {
 
 // a new rack line for an instrument, on the least used voice
 export function addChannel(ins) {
-  const used = [0, 0, 0];
-  app.rack.forEach((c) => used[c.voice]++);
-  const voice = used.indexOf(Math.min(...used));
+  const voices = sameChip(isSccIns(ins) ? 3 : 0);
+  if (isSccIns(ins) && !app.scc) return;
+  const used = voices.map((v) => app.rack.filter((c) => c.voice === v).length);
+  const voice = voices[used.indexOf(Math.min(...used))];
   edit(() => { app.rack.push({ ins, voice, note: (app.octave) * 12 + 1 }); });
   saveUI();
   showStatus(`${app.song.insName(ins)} added on voice ${VOICES[voice]}`);

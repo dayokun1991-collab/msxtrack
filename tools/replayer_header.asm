@@ -4,7 +4,7 @@
 ;  engine (src/player_core.asm) - edit those, not this file.
 ;
 ;  Usage:
-;      MTK_RAM equ 0E000h          ; MTK_RAMSIZE (198) bytes of RAM
+;      MTK_RAM equ 0E000h          ; MTK_RAMSIZE (about 700) bytes of RAM
 ;              include "mtkplay.asm"
 ;
 ;      ld hl,song : call mtk_init  ; Z = ok
@@ -32,5 +32,12 @@
 ;    BIOS saves them before calling H.TIMI.
 ;  - Port A0h/A1h only; register 7 keeps the MSX I/O bits (10xxxxxx).
 ;  - Labels all start with mtk_ / MTK_. Plain Z80 syntax (built and tested
-;    with pasmo). About 2.5KB of code and tables.
+;    with pasmo). About 3.5KB of code and tables.
+;  - Konami SCC voices D-H (songs with SCC patterns): mtk_init looks for an
+;    SCC cartridge in every slot, also behind a slot expander, and plays
+;    them there; without one the PSG part plays on its own. Writing the
+;    SCC switches page 2 (8000h-BFFFh) for a moment, from code that
+;    mtk_init copies to MTK_RAM, so MTK_RAM must not be in page 2.
+;  - Sample drums: while one plays, mtk_frame takes about 45,000 T-states
+;    (3/4 of a frame) to write it.
 ; ===========================================================================

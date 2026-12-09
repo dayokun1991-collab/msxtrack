@@ -13,7 +13,7 @@ CLIKSW  equ 0F3DBh
 SCNCNT  equ 0F3F6h
 H_TIMI  equ 0FD9Fh
 
-MTK_RAM equ 0E000h              ; 175 bytes for the replayer
+MTK_RAM equ 0E000h              ; MTK_RAMSIZE (about 700) bytes for the replayer
 
         org 4000h
         db "AB"

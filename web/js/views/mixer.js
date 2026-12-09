@@ -1,14 +1,18 @@
-// Mixer: volume, panning, mute and solo for the 3 MSX voices, plus master.
-import { app, $, audio, registerView, setMixer, setMute } from '../core.js';
+// Mixer: volume, panning, mute and solo for the MSX voices (3 PSG, and the
+// 5 SCC voices when they are on), plus master.
+import { NVOICES } from '../mtk.js';
+import { app, $, audio, registerView, setMixer, setMute, voiceCount, isSccVoice, VOICE_NAMES } from '../core.js';
 
 const strips = $('mx-strips');
-const NAMES = ['Voice A', 'Voice B', 'Voice C'];
+const NAMES = [...VOICE_NAMES].map((n) => `Voice ${n}`);
+let built = 0;
 
 function build() {
   let h = '';
-  for (let v = 0; v < 3; v++) {
-    h += `<div class="mx-strip" data-v="${v}">
-      <div class="mx-name">${NAMES[v]}</div>
+  built = voiceCount();
+  for (let v = 0; v < built; v++) {
+    h += `<div class="mx-strip${isSccVoice(v) ? ' scc' : ''}" data-v="${v}">
+      <div class="mx-name">${NAMES[v]}${isSccVoice(v) ? ' <small>SCC</small>' : ''}</div>
       <div class="mx-mid">
         <div class="mx-meter" aria-hidden="true"><i></i></div>
         <input class="mx-fader" type="range" min="0" max="150" aria-label="${NAMES[v]} volume" title="Volume">
@@ -28,6 +32,7 @@ function build() {
 }
 
 function render() {
+  if (built !== voiceCount()) build();
   strips.querySelectorAll('.mx-strip[data-v]').forEach((el) => {
     const v = +el.dataset.v;
     el.querySelector('.mx-fader').value = Math.round(app.mixer.gain[v] * 100);
@@ -53,19 +58,21 @@ function onMute() {
 
 // solo = every other voice muted
 function soloVoice() {
-  const on = app.mute.map((m) => !m);
-  return on.filter(Boolean).length === 1 && app.mute.filter(Boolean).length === 2 ? on.indexOf(true) : -1;
+  const n = voiceCount(), on = app.mute.slice(0, n).map((m) => !m);
+  return on.filter(Boolean).length === 1 && n > 1 ? on.indexOf(true) : -1;
 }
+const none = () => new Array(NVOICES).fill(false);
 
 function onLevels(m) {
   const meters = strips.querySelectorAll('.mx-meter i');
   let master = 0;
-  m.ch.forEach((c, v) => {
+  m.ch.slice(0, built).forEach((c, v) => {
     const lvl = app.mute[v] ? 0 : Math.min(1, (c.vol / 15) * app.mixer.gain[v]);
     master = Math.max(master, lvl);
     if (meters[v]) meters[v].style.height = `${lvl * 100}%`;
   });
-  if (meters[3]) meters[3].style.height = `${master * audio.volume * 100}%`;
+  const last = meters[meters.length - 1];
+  if (last) last.style.height = `${master * audio.volume * 100}%`;
 }
 
 strips.addEventListener('input', (e) => {
@@ -99,18 +106,18 @@ strips.addEventListener('click', (e) => {
   if (!strip) return;
   const v = +strip.dataset.v;
   if (e.target.closest('.mx-mute')) {
-    const m = soloVoice() >= 0 ? [false, false, false] : [...app.mute];
+    const m = soloVoice() >= 0 ? none() : [...app.mute];
     m[v] = !m[v];
     setMute(m);
   } else if (e.target.closest('.mx-solo')) {
-    setMute(soloVoice() === v ? [false, false, false] : [0, 1, 2].map((i) => i !== v));
+    setMute(soloVoice() === v ? none() : app.mute.map((m, i) => (i < voiceCount() ? i !== v : m)));   // hidden voices keep their state
   }
 });
 
 $('mx-reset').onclick = () => {
-  app.mixer = { gain: [1, 1, 1], pan: [0, 0, 0] };
+  app.mixer = { gain: new Array(NVOICES).fill(1), pan: new Array(NVOICES).fill(0) };
   setMixer();
-  setMute([false, false, false]);
+  setMute(none());
   render();
 };
 
