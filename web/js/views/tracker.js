@@ -175,19 +175,32 @@ function setFx2(fn) {
   renderRow(r);
 }
 
+// typing an effect (3 digits) is one undo step: the 2nd and 3rd digits join
+// the step the 1st one made, while it is still the last one
+let fxRun = null;                       // { key, entry }
+function fxDigit(col, fn) {
+  const key = `${app.pat}:${app.row}:${app.ch}:${col >= 6 ? 2 : 1}`, first = col === 3 || col === 6;
+  const top = app.undo[app.undo.length - 1], n = app.undo.length;
+  fn();
+  if (app.undo.length === n) return;    // nothing changed
+  if (!first && fxRun && fxRun.key === key && fxRun.entry === top) app.undo.pop();
+  else fxRun = { key, entry: app.undo[app.undo.length - 1] };
+  if (!first) fxRun.entry = app.undo[app.undo.length - 1];
+}
+
 function enterHex(d, setIns) {
   const col = app.col;
   if (col >= 6) {
-    setFx2((c) => {
+    fxDigit(col, () => setFx2((c) => {
       if (c.fx == null) { c.fx = 0; c.param = 0; }
       if (col === 6) c.fx = d;
       else if (col === 7) c.param = (c.param & 15) | (d << 4);
       else c.param = (c.param & 0xf0) | d;
-    });
+    }));
     if (col < 8) { app.col++; updateCursor(); } else { app.col = 6; advance(); }
     return;
   }
-  setCell((c) => {
+  const put = () => setCell((c) => {
     if (col === 1) { c.ins = d; if (d) setIns(insForVoice(d, app.ch)); }
     else if (col === 2) c.vol = d;
     else {
@@ -197,6 +210,7 @@ function enterHex(d, setIns) {
       else c.param = (c.param & 0xf0) | d;
     }
   });
+  if (col >= 3) fxDigit(col, put); else put();
   if (col === 3 || col === 4) { app.col++; updateCursor(); } else { if (col === 5) app.col = 3; advance(); }
 }
 

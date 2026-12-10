@@ -95,7 +95,7 @@ function midi(name) {
   check('a silent sound file is refused', (await status()).includes('silent') && (await ev(() => window.msxtrack.app.song.sampleLength(5))) === L5, await status());
   await page.setInputFiles('#smp-file', { name: 'tiny.wav', mimeType: 'audio/wav', buffer: wav(Array.from({ length: 50 }, (_, i) => Math.sin(i))) });
   await page.waitForFunction(() => window.msxtrack.app.song.sampleLength(5) !== 1917 && window.msxtrack.app.song.sampleLength(5) < 100);
-  check('a very short sample shows its length in ms, not 0.00 s', /5 · \d+ ms/.test(await page.textContent('#ins-smp')));
+  check('a very short sample shows its length in seconds, not 0.00 s', /5 · 0\.00[1-9] s/.test(await page.textContent('#ins-smp')), (await page.textContent('#ins-smp')).match(/5 · [^5]*/)?.[0]);
   await page.selectOption('#ins-smp', '0');
 
   // ---- keyboard ----
@@ -317,6 +317,125 @@ function midi(name) {
   check('the status line does not cover the tracker', !lay.over, JSON.stringify(lay));
   check('at 1000 px Channel settings starts right under the editor', lay.instr < 1000 && lay.page < 1800, JSON.stringify(lay));
   await page.setViewportSize({ width: 1600, height: 1000 });
+
+  // ---- round 6 ----
+  // a note moved onto the next note does not delete it
+  await page.click('#tab-tracker');
+  const P2 = await ev(() => window.msxtrack.app.pat);
+  await ev((p) => {
+    const s = window.msxtrack.app.song;
+    for (let r = 0; r < s.patlen; r++) s.setCell(p, r, 0, { note: 0, ins: 0, vol: null, fx: null, param: 0, fx2: null, param2: 0 });
+    s.setCell(p, 0, 0, { note: 49, ins: 1, vol: null, fx: null, param: 0 });
+    s.setCell(p, 4, 0, { note: 51, ins: 1, vol: null, fx: 0xa, param: 0x12 });
+    s.setCell(p, 8, 0, { note: 97, ins: 0, vol: null, fx: null, param: 0 });
+    window.msxtrack.app.rollVoice = 0;
+  }, P2);
+  await page.click('#tab-roll');
+  await page.click('#pr-grid', { position: { x: 0 * 22 + 6, y: (96 - 49) * 12 + 6 } });
+  for (let k = 0; k < 6; k++) await page.keyboard.press('ArrowRight');
+  const mv = await ev((p) => { const s = window.msxtrack.app.song; return [0, 1, 2, 3, 4].map((r) => s.getCell(p, r, 0).note); }, P2);
+  check('a note moved up to the next note stops there and keeps it', mv[4] === 51 && mv[3] === 49 && !mv[0], JSON.stringify(mv));
+  check('... and the next note keeps its effect', (await ev((p) => window.msxtrack.app.song.getCell(p, 4, 0).fx, P2)) === 0xa);
+
+  // typing an effect is one undo step
+  await page.click('#tab-tracker');
+  await ev(() => { const a = window.msxtrack.app; a.ch = 1; a.row = 20; a.col = 3; a.rec = true; });
+  await page.focus('#grid');
+  const uE = await ev(() => window.msxtrack.app.undo.length);
+  await page.keyboard.type('4a3');
+  check('typing a 3-digit effect is one undo step', (await ev(() => window.msxtrack.app.undo.length)) === uE + 1, (await ev(() => window.msxtrack.app.undo.length)) - uE);
+
+  // step boxes: Tab selects the next box's text, so typing replaces it
+  await page.locator('#ins-bank [data-bank="0"]').click();
+  await page.locator('#ins-list button[data-i="2"]').click();
+  const box = page.locator('#steps input[data-key="3"][data-step="0"]');
+  await box.click(); await page.keyboard.press('Control+a');
+  await page.keyboard.type('5'); await page.keyboard.press('Tab');
+  await page.keyboard.type('6'); await page.keyboard.press('Tab');
+  await page.keyboard.type('7'); await page.keyboard.press('Tab');
+  const nb = await ev(() => [0, 1, 2].map((k) => window.msxtrack.app.song.stepByte(window.msxtrack.app.ins, k, 3)));
+  check('typing in step boxes with Tab between them keeps each number', nb.join() === '5,6,7', nb.join());
+
+  // the waveform keys: a run of keys is one undo step
+  await page.check('#song-scc');
+  await page.locator('#ins-bank [data-bank="16"]').click();
+  await page.locator('#ins-list button[data-i="18"]').click();
+  await page.focus('#wave-canvas');
+  const uW = await ev(() => window.msxtrack.app.undo.length);
+  for (const k of ['ArrowUp', 'ArrowUp', 'ArrowRight', 'ArrowDown']) await page.keyboard.press(k);
+  check('a run of waveform keys is one undo step', (await ev(() => window.msxtrack.app.undo.length)) === uW + 1);
+
+  // SCC sounds of your own are kept when the SCC is switched off
+  await page.uncheck('#song-scc');
+  const [dl2] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const saved2 = require('fs').readFileSync(await dl2.path());
+  check('custom SCC sounds are saved with the SCC switched off', saved2.includes(Buffer.from('SCCI')));
+
+  // the channel rack from the keyboard
+  await page.click('#tab-rack');
+  const stops = await ev(() => [...document.querySelectorAll('#rk-rows .st')].filter((b) => b.tabIndex === 0).length);
+  check('the rack steps are one Tab stop', stops === 1, stops);
+  await page.focus('#rk-rows .st[tabindex="0"]');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  const info = await ev(() => { const b = document.activeElement, i = +b.closest('.rk-row').dataset.i; return { i, r: +b.dataset.r, on: b.getAttribute('aria-pressed') }; });
+  await page.keyboard.press('Enter');
+  const after = await ev((x) => document.querySelector(`#rk-rows .rk-row[data-i="${x.i}"] .st[data-r="${x.r}"]`).getAttribute('aria-pressed'), info);
+  check('Enter toggles a rack step', info.r === 1 && after !== info.on, JSON.stringify({ ...info, after }));
+  check('... and the step keeps the focus', (await ev(() => document.activeElement.dataset.r)) === '1');
+
+  // 50/60 Hz is remembered
+  await page.selectOption('#hz', '50');
+  await page.reload();
+  await page.waitForFunction(() => window.msxtrack && window.msxtrack.app.song);
+  check('50 Hz is remembered after a reload', (await ev(() => window.msxtrack.app.hz)) === 50 && (await page.inputValue('#hz')) === '50');
+  await page.selectOption('#hz', '60');
+
+  // the song length follows the song's speed changes
+  const len = await ev(() => {
+    const a0 = window.msxtrack.app.song, s = new a0.constructor(a0.data.slice());
+    s.patlen = 64;
+    for (let r = 0; r < s.patlen; r++) for (let v = 0; v < 8; v++) s.setCell(0, r, v, { note: 0, ins: 0, vol: null, fx: null, param: 0, fx2: null, param2: 0 });
+    s.setOrder(0, 0); s.length = 1; s.speed = 6; s.groove = [];
+    const a = s.playFrames();
+    s.setCell(0, 0, 0, { note: 0, ins: 0, vol: null, fx: 0xf, param: 3 });
+    const b = s.playFrames();
+    s.setCell(0, 0, 0, { note: 0, ins: 0, vol: null, fx: 0xd, param: 0 });
+    return [a, b, s.playFrames()];
+  });
+  check('the song length counts Fxx and Dxx', len[0] === 64 * 6 && len[1] === 64 * 3 && len[2] === 6, len.join());
+
+  // a .ROM keeps only the sample drums its instruments play
+  const romSmp = await ev(async () => {
+    const { playedSamples } = await import('./js/rom.js');
+    const a0 = window.msxtrack.app.song, s = new a0.constructor(a0.data.slice());
+    s.patlen = 64;
+    for (let p = 0; p < 4; p++) for (let r = 0; r < 64; r++) for (let v = 0; v < 8; v++) s.setCell(p, r, v, { note: 0, ins: 0, vol: null, fx: null, param: 0, fx2: null, param2: 0 });
+    s.setOrder(0, 0); s.length = 1;
+    for (let i = 1; i < 16; i++) { s.setInsByte(i, 3, s.insByte(i, 3) & 15); s.setInsByte(i, 7, 0); }
+    s.setInsByte(2, 3, 3 << 4); s.setInsByte(2, 7, 4); s.setInsByte(4, 3, 5 << 4); s.setInsByte(9, 3, 7 << 4);
+    s.setCell(0, 0, 1, { note: 49, ins: 2, vol: null, fx: null, param: 0 });
+    return [...playedSamples(s)].sort().join();
+  });
+  check('a .ROM keeps the samples of played and chained instruments only', romSmp === '3,5', romSmp);
+
+  // Use from another .MTK: no chain, and its sample comes with it
+  const other = await ev(() => {
+    const a0 = window.msxtrack.app.song, s = new a0.constructor(a0.data.slice());
+    s.setInsName(3, 'CHAINED'); s.setInsByte(3, 7, 4);
+    s.setInsByte(3, 3, (s.insByte(3, 3) & 15) | (2 << 4));
+    s.setSample(2, Array.from({ length: 300 }, (_, i) => (i * 7) & 15));
+    return Array.from(s.toMTK());
+  });
+  await ev(() => { const a = window.msxtrack.app; for (let k = 1; k < 16; k++) a.song.setSample(k, []); });
+  await page.locator('#ins-list button[data-i="6"]').click();
+  await page.setInputFiles('#lib-file', { name: 'other.mtk', mimeType: 'application/octet-stream', buffer: Buffer.from(other) });
+  await page.waitForFunction(() => document.querySelector('#lib-list .lib-use'));
+  const useIdx = await ev(() => [...document.querySelectorAll('#lib-list .lib-item')].findIndex((el) => el.textContent.includes('CHAINED')));
+  await page.locator(`#lib-list [data-use="${useIdx}"]`).click();
+  const used = await ev(() => { const s = window.msxtrack.app.song, k = s.insByte(6, 3) >> 4; return { next: s.insByte(6, 7), k, len: k ? s.sampleLength(k) : 0, st: document.getElementById('status').textContent }; });
+  check('a sound used from another .MTK has no chain', used.next === 0, JSON.stringify(used));
+  check('... and brings its sample drum', used.k > 0 && used.len === 300, JSON.stringify(used));
 
   check('no page errors', errors.length === 0, errors.join(' | '));
   await browser.close();

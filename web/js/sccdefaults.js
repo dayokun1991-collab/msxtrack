@@ -57,3 +57,14 @@ export function sccDefaults(song) {
   });
   return true;
 }
+
+// true when the song's SCC sounds are the starting ones above (or none):
+// a song with the SCC switched off then has nothing of its own to keep
+export function sccIsDefault(song) {
+  const a = SCCIBASE, b = SCCWBASE + NWAVES * WAVESZ, d = song.data;
+  if (!d.subarray(a, b).some((x) => x)) return true;
+  const t = { data: new Uint8Array(d.length), setWave: song.setWave, waveOffset: song.waveOffset };
+  sccDefaults(t);
+  for (let i = a; i < b; i++) if (d[i] !== t.data[i]) return false;
+  return true;
+}

@@ -269,7 +269,9 @@ https://dayokun1991-collab.github.io/msxtrack/app/
   is not changed); **Use** or double-click puts it in the selected
   instrument, as one undo step. **Sounds from a .MTK file…** lists the
   instruments of another song so you can borrow them the same way, without
-  loading that song.
+  loading that song: a borrowed sound brings its sample drum along (into a
+  free sample slot) and leaves its "then play" chain out, since that pointed
+  at the other song's instruments.
 * **More detail for songs and instruments** (stored as described under
   *Song file format*; the cartridge tracker plays all but the second effect
   column):
@@ -308,8 +310,8 @@ https://dayokun1991-collab.github.io/msxtrack/app/
 * **Sound effect tester** (**SFX** in the toolbar): 8 pads, each an
   instrument, note and voice. Fire them (click, or keys 1–8) over the
   playing song exactly as a game does with the replayer's `mtk_sfx`: the
-  effect takes over its voice until its last step, and a looping one plays
-  until **Stop effect**. It shows the `ld a,… : call mtk_sfx` line to copy
+  effect takes over its voice until its last step (the last step of its
+  chain, for chained instruments), and a looping one plays until **Stop effect**. It shows the `ld a,… : call mtk_sfx` line to copy
   into your game. Sample drums do not play as effects (only their tone
   steps do), as in the replayer. Effects use the PSG instruments and voices
   A–C, so they work with or without an SCC. `test/replayer/sfx_equiv.mjs` checks the web engine's effects

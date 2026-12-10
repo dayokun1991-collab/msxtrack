@@ -902,29 +902,53 @@ mtk_sx_clr:
         pop hl
         ld (ix+mtk_C_INSL),l
         ld (ix+mtk_C_INSH),h
-        ld e,(hl)               ; length in frames = steps * speed
-        inc hl
-        ld a,(hl)               ; loop step
-        inc hl
-        cp e
+        ; length in frames: steps * speed, added up along a chain of
+        ; instruments; 0 (until stopped) if the last one loops, or the chain
+        ; goes round (more than 16 instruments)
         ld bc,0
-        jr c,mtk_sx_time        ; loops: no end
-        ld a,(hl)
+        ld a,17
+mtk_sx_walk:
+        dec a
+        jr z,mtk_sx_endless
+        push af                 ; instruments left to look at
+        push hl                 ; this instrument
+        ld e,(hl)               ; DE = steps
+        ld d,0
+        inc hl
+        inc hl
+        ld a,(hl)               ; speed (0 = 1)
         or a
         jr nz,mtk_sx_spd
         inc a
 mtk_sx_spd:
-        ld b,a
-        xor a
-        ld d,a
+        push bc
+        pop hl                  ; HL = frames so far
 mtk_sx_mul:
-        add a,e
-        jr nc,mtk_sx_nc
-        inc d
-mtk_sx_nc:
-        djnz mtk_sx_mul
-        ld c,a
-        ld b,d
+        add hl,de
+        dec a
+        jr nz,mtk_sx_mul
+        ld b,h
+        ld c,l
+        pop hl
+        push hl
+        ld de,mtk_I_NEXT
+        add hl,de
+        ld a,(hl)
+        pop hl
+        and 0Fh
+        jr z,mtk_sx_last
+        call mtk_ins_addr       ; chained: its steps follow on
+        pop af
+        jr mtk_sx_walk
+mtk_sx_last:
+        pop af
+        inc hl
+        ld a,(hl)               ; loop step
+        dec hl
+        cp (hl)
+        jr nc,mtk_sx_time       ; no loop: it ends
+mtk_sx_endless:
+        ld bc,0
 mtk_sx_time:
         ld (mtk_SFX_TIME),bc
         pop bc

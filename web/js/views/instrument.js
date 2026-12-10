@@ -115,9 +115,11 @@ function drawWave() {
 }
 
 // the waveform from the keyboard: ← → choose a step, ↑ ↓ change it
-let waveCur = 0;
-$('wave-canvas').addEventListener('focus', () => drawWave());
-$('wave-canvas').addEventListener('blur', () => drawWave());
+// (a run of keys is one undo step: it ends when the focus or the mouse moves,
+// or with another key, such as Ctrl+Z)
+let waveCur = 0, waveRun = false;
+$('wave-canvas').addEventListener('focus', () => { waveRun = false; drawWave(); });
+$('wave-canvas').addEventListener('blur', () => { waveRun = false; drawWave(); });
 $('wave-canvas').addEventListener('keydown', (e) => {
   const w = app.song.getWave(app.wave), big = e.shiftKey ? 16 : 1;
   let v = w[waveCur];
@@ -133,7 +135,7 @@ $('wave-canvas').addEventListener('keydown', (e) => {
     case 'PageDown': v -= 32; break;
     case 'Home': v = 127; break;
     case 'End': v = -128; break;
-    default: return;
+    default: if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) waveRun = false; return;
   }
   e.preventDefault();
   e.stopPropagation();
@@ -142,13 +144,14 @@ $('wave-canvas').addEventListener('keydown', (e) => {
     const before = app.song.data.slice();
     w[waveCur] = v;
     app.song.setWave(app.wave, w);
-    pushUndo(before);
+    if (!waveRun) pushUndo(before);
+    waveRun = true;
     songChanged();
   }
   drawWave();
 });
 
-$('wave-num').addEventListener('change', (e) => { app.wave = +e.target.value; drawWave(); });
+$('wave-num').addEventListener('change', (e) => { app.wave = +e.target.value; waveRun = false; drawWave(); });
 $('wave-preset').addEventListener('change', (e) => {
   if (e.target.value === '') return;
   const [name, w] = WAVES[+e.target.value];
@@ -164,6 +167,7 @@ $('wave-hear').addEventListener('pointerdown', (e) => {
 });
 // draw: one undo step per stroke
 $('wave-canvas').addEventListener('pointerdown', (e) => {
+  waveRun = false;
   const cv = e.currentTarget, before = app.song.data.slice();
   cv.setPointerCapture(e.pointerId);
   let last = null;
@@ -212,8 +216,8 @@ function renderNext() {
     : '';
 }
 
-// a sample's length for people: 0.53 s, or 3 ms for very short ones
-const smpSecs = (L) => (L / SMP_RATE >= 0.1 ? `${(L / SMP_RATE).toFixed(2)} s` : `${Math.max(1, Math.round(L / SMP_RATE * 1000))} ms`);
+// a sample's length in seconds: 0.53 s, or 0.004 s for very short ones
+const smpSecs = (L) => `${(L / SMP_RATE).toFixed(L / SMP_RATE >= 0.1 ? 2 : 3)} s`;
 
 // sample drums: the instrument's shape byte holds the sample number (high nibble)
 function renderSample() {
@@ -233,7 +237,7 @@ function renderSample() {
   for (let j = 1; j < NSMP; j++) used += (s.sampleLength(j) + 1) >> 1;
   $('smp-info').textContent = !k ? (used ? `samples use ${used} bytes of the song` : '')
     : !s.sampleLength(k) ? 'Empty: pick a drum or a sound file below'
-      : `Replaces the voice's tone while it plays; samples use ${used} bytes. The MSX spends ¾ of its time on a playing sample.`;
+      : `Replaces the voice's tone while it plays; samples use ${used} bytes. One sample plays at a time (C wins over B, B over A). The MSX spends ¾ of its time on a playing sample.`;
   drawSample(k);
 }
 
@@ -360,12 +364,18 @@ export async function loadSampleFile(buf, name) {
     const a = await ctx.decodeAudioData(buf);
     const mono = new Float32Array(a.length);
     for (let c = 0; c < a.numberOfChannels; c++) { const d = a.getChannelData(c); for (let i = 0; i < d.length; i++) mono[i] += d[i] / a.numberOfChannels; }
-    const x = resample(mono, a.sampleRate), cut = Math.floor(mono.length * SMP_RATE / a.sampleRate) > SMPMAX;
-    let peak = 0;
-    for (const v of x) peak = Math.max(peak, Math.abs(v));
+    const peakOf = (d) => { let p = 0; for (const v of d) p = Math.max(p, Math.abs(v)); return p; };
+    // stereo whose sides cancel out (out of phase): the left side alone
+    let src = mono, note = '';
+    if (a.numberOfChannels > 1 && peakOf(mono) < 1e-3 && peakOf(a.getChannelData(0)) >= 1e-3) { src = a.getChannelData(0); note = '; its sides cancel out, so the left side is used'; }
+    const x = resample(src, a.sampleRate), cut = Math.floor(src.length * SMP_RATE / a.sampleRate) > SMPMAX;
+    const peak = peakOf(x);
     if (x.length < 8) { showStatus(`${name} is too short for a sample drum (the sample is kept as it was)`); return; }
     if (peak < 1e-3) { showStatus(`${name} is silent (the sample is kept as it was)`); return; }
-    setSample(toLevels(x), `${name}${cut ? ` (cut to ${(SMPMAX / SMP_RATE).toFixed(2)} s)` : ''}`);
+    // a very quiet sound is made louder, but not by more than 16× (its noise would be loud too)
+    const gain = Math.min(1, peak * 16);
+    if (gain < 1) note += '; it is very quiet: made 16× louder, not to full volume';
+    setSample(toLevels(x, gain), `${name}${cut ? ` (cut to ${(SMPMAX / SMP_RATE).toFixed(2)} s)` : ''}${note}`);
   } catch {
     showStatus(`${name}: not a sound file this browser can read`);
   }
@@ -390,6 +400,8 @@ steps.addEventListener('change', (e) => {
   const kept = clamp(v, r.min, r.max);
   t.value = kept;
   insEdit(() => { app.song.setStepByte(app.ins, +t.dataset.step, key, kept); }, false);
+  // the waveform editor shows the wave of step 0
+  if (isSccIns(app.ins) && key === 3 && +t.dataset.step === 0 && app.wave !== kept) { app.wave = kept; renderWave(); }
 });
 steps.addEventListener('wheel', (e) => {
   const t = e.target;
@@ -427,6 +439,8 @@ function barSet(e) {
 }
 
 // volume bars from the keyboard: ↑ ↓ change the volume, ← → go to the next bar
+let barRun = false;                     // a run of keys on the bars: one undo step
+steps.addEventListener('focusout', () => { barRun = false; });
 steps.addEventListener('keydown', (e) => {
   const bar = e.target.closest?.('.bar');
   if (!bar) return;
@@ -439,9 +453,11 @@ steps.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault(); e.stopPropagation();
     const next = steps.querySelector(`.bar[data-step="${clamp(k + (e.key === 'ArrowLeft' ? -1 : 1), 0, STEPS - 1)}"]`);
+    const was = barRun;
     bar.tabIndex = -1; next.tabIndex = 0; barCur = +next.dataset.step; next.focus();
+    barRun = was;                       // focusout reset it: the run goes on
     return;
-  } else return;
+  } else { if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) barRun = false; return; }
   e.preventDefault(); e.stopPropagation();
   v = clamp(v, 0, 15);
   if (v === old) return;
@@ -451,10 +467,12 @@ steps.addEventListener('keydown', (e) => {
   bar.querySelector('span').textContent = hex(v, 1);
   bar.title = `Volume ${v} (keys: ↑ ↓, ← → for the next step)`;
   bar.setAttribute('aria-valuenow', v);
-  pushUndo(before);
+  if (!barRun) pushUndo(before);
+  barRun = true;
   songChanged();
 });
 steps.addEventListener('pointerdown', (e) => {
+  barRun = false;
   if (!e.target.closest('.bar')) return;
   e.preventDefault();
   const before = app.song.data.slice();
@@ -489,7 +507,10 @@ $('ins-paste').onclick = () => {
   edit(() => {
     const o = app.song.insOffset(app.ins);
     app.song.data.set(app.clipIns, o);
-    if (scc) for (let k = 0; k < STEPS; k++) app.song.data[o + I_STEPS + k * STEPSZ + 4] &= ~6;
+    if (scc) {
+      for (let k = 0; k < STEPS; k++) app.song.data[o + I_STEPS + k * STEPSZ + 4] &= ~6;
+      app.wave = app.song.stepByte(app.ins, 0, 3) & 31;    // the editor shows the pasted wave
+    }
   });
   showStatus(scc ? 'Pasted (the noise and envelope flags are left out on the SCC)' : 'Pasted');
 };

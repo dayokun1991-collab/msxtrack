@@ -23,9 +23,21 @@ export function parseMidi(buf) {
   if (div & 0x8000) throw new Error('This MIDI file uses SMPTE time, which is not supported');
   let o = 8 + u32(4);
   const notes = [], names = [], tempos = [];
-  for (let t = 0; t < ntrk && o + 8 <= b.length; t++) {
-    if (str(o, 4) !== 'MTrk') throw new Error('The MIDI file is damaged');
-    const end = Math.min(b.length, o + 8 + u32(o + 4));
+  let truncated = false;
+  // a track name: UTF-8 if it is valid UTF-8, else Latin-1; no control characters
+  const text = (o2, n) => {
+    const raw = b.subarray(o2, Math.min(o2 + n, b.length));
+    let s;
+    try { s = new TextDecoder('utf-8', { fatal: true }).decode(raw); } catch { s = String.fromCharCode(...raw); }
+    return s.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim();
+  };
+  // chunks other than MTrk (some programs add their own) are skipped
+  for (let t = 0; t < ntrk && o + 8 <= b.length;) {
+    const id = str(o, 4), clen = u32(o + 4);
+    if (!/^[\x20-\x7e]{4}$/.test(id)) throw new Error('The MIDI file is damaged');
+    if (o + 8 + clen > b.length) truncated = true;
+    const end = Math.min(b.length, o + 8 + clen);
+    if (id !== 'MTrk') { o = end; continue; }
     let p = o + 8, tick = 0, run = 0;
     const open = new Map();
     const vlq = () => { let v = 0, c; do { c = b[p++]; v = (v << 7) | (c & 127); } while (c & 128 && p < end); return v; };
@@ -36,11 +48,12 @@ export function parseMidi(buf) {
       if (st === 0xff) {
         const type = b[p++], len = vlq();
         if (type === 0x51 && len === 3) tempos.push({ tick, tempo: (b[p] << 16) | (b[p + 1] << 8) | b[p + 2] });
-        if (type === 0x03 && !names[t]) names[t] = str(p, len).trim();
+        if (type === 0x03 && !names[t]) names[t] = text(p, len);
         p += len;
         continue;
       }
-      if (st === 0xf0 || st === 0xf7) { p += vlq(); continue; }
+      if (st === 0xf0 || st === 0xf7) { const n = vlq(); p += n; continue; }   // SysEx: skipped
+      if (!(st & 0x80)) { p++; continue; }        // data with no status byte before it
       run = st;
       const kind = st & 0xf0, ch = st & 15;
       const d1 = b[p++], d2 = kind === 0xc0 || kind === 0xd0 ? 0 : b[p++];
@@ -57,6 +70,7 @@ export function parseMidi(buf) {
     }
     for (const list of open.values()) for (const n of list) { n.end = tick; notes.push(n); }
     o = end;
+    t++;
   }
   notes.sort((a, c) => a.tick - c.tick || c.note - a.note);
   const g = new Map();
@@ -72,7 +86,7 @@ export function parseMidi(buf) {
   for (const x of tempos) { if (tl.length && tl[tl.length - 1].tick === x.tick) tl.pop(); tl.push(x); }
   const tempo = tl.length && tl[0].tick === 0 ? tl[0].tempo : 500000;
   if (!tl.length || tl[0].tick > 0) tl.unshift({ tick: 0, tempo });
-  return { ppq: div, tempo, tempos: tl, title: names[0] || '', notes, groups: [...g.values()] };
+  return { ppq: div, tempo, tempos: tl, title: names[0] || '', notes, groups: [...g.values()], truncated };
 }
 
 // which voice each group goes to at first: the busiest tunes, then drums
@@ -135,6 +149,7 @@ export function midiToSong(midi, { voices, sounds, drums, base, hz = 60, rowsPer
     const row = Math.round(n.tick / tpr);
     const end = Math.max(row + 1, Math.round(n.end / tpr));
     if (n.ch === 9) {
+      if (v >= 3) continue;                    // the noise drums are PSG sounds
       const k = drumKind(n.note);
       lanes[v].push({ row, end: -1, note: drums[k].note, ins: insFor(drums[k].ins, v), pri: 3 - k, drum: true });
     } else {
@@ -146,6 +161,8 @@ export function midiToSong(midi, { voices, sounds, drums, base, hz = 60, rowsPer
   let rows = 0;
   for (const l of lanes) for (const e of l) rows = Math.max(rows, e.drum ? e.row + 1 : e.end);
   for (const r of speedAt.keys()) if (r >= rows) speedAt.delete(r);
+  // with tempo changes, row 0 sets the first speed again, so the song loops at it
+  if (speedAt.size && !speedAt.has(0)) speedAt.set(0, song.speed);
   const maxRows = 64 * ORDMAX;
   const cut = Math.max(0, rows - maxRows);
   rows = Math.min(rows, maxRows);
@@ -271,7 +288,8 @@ export function songToMidi(song, { hz = 60, rowsPerBeat = 4 } = {}) {
     const nm = `${'ABCDEFGH'[v]} ${song.insName(i) || `INS ${i & 15}`}`;
     const list = [{ tick: 0, bytes: [0xff, 0x03, ...vlq(nm.length), ...text(nm)] }];
     for (const e of events.get(key)) list.push({ tick: e.tick, bytes: [(e.on ? 0x90 : 0x80) | ch, e.note, e.on ? e.vel : 64] });
-    list.sort((a, c) => a.tick - c.tick || (a.bytes[0] & 0xf0) - (c.bytes[0] & 0xf0));   // offs before ons
+    const rank = (e) => (e.bytes[0] === 0xff ? 0 : e.bytes[0] & 0xf0);
+    list.sort((a, c) => a.tick - c.tick || rank(a) - rank(c));   // the name first, then offs before ons
     tracks.push(track(list));
     ch = (ch + 1) % 16;
     if (ch === 9) ch++;

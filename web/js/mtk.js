@@ -158,6 +158,33 @@ export class Song {
     this.data[o + 1] = fx != null ? param : 0;
   }
 
+  // frames the song takes once through its playlist, as the player plays it:
+  // the groove or speed, Fxx speed changes, Dxx and Bxx jumps (until it ends
+  // or comes back to a place it already played)
+  playFrames() {
+    const g = this.groove, NV = this.usesScc() ? 8 : 3, seen = new Set();
+    let speed = this.speed, grvOff = false, gp = 0, frames = 0, pos = 0, start = 0;
+    while (pos < this.length && !seen.has(`${pos}:${start}`)) {
+      seen.add(`${pos}:${start}`);
+      const pat = this.order(pos);
+      let jump = -1, brk = -1;
+      for (let r = start; r < this.patlen; r++) {
+        for (let v = 0; v < NV; v++) {
+          for (const f of [this.getCell(pat, r, v), this.getFx2(pat, r, v)]) {
+            if (f.fx === 0xf && f.param) { speed = f.param; grvOff = true; }
+            else if (f.fx === 0xd) brk = f.param;
+            else if (f.fx === 0xb) jump = f.param;
+          }
+        }
+        if (!grvOff && g.length) { frames += g[gp] || speed; gp = (gp + 1) % g.length; } else frames += speed;
+        if (jump >= 0 || brk >= 0) break;
+      }
+      start = brk >= 0 && brk < this.patlen ? brk : 0;
+      pos = jump >= 0 ? jump : pos + 1;
+    }
+    return frames;
+  }
+
   // average frames per row: the groove's, else the speed
   get rowTicks() { const g = this.groove; return g.length ? g.reduce((a, b) => a + b, 0) / g.length : this.speed; }
 

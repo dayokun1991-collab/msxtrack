@@ -55,8 +55,17 @@ function lift(p, v, n) {
 function place(p, v, row, len, cell) {
   const s = app.song, plen = s.patlen;
   len = clamp(len, 1, plen - row);
-  for (let r = row; r < row + len; r++) s.setCell(p, r, v, EMPTY);
-  s.setCell(p, row, v, cell);
+  // the notes there go; effects stay (the piano roll does not show them)
+  for (let r = row; r < row + len; r++) {
+    const c = s.getCell(p, r, v), f2 = s.getFx2(p, r, v);
+    s.setCell(p, r, v, { ...EMPTY, fx: c.fx, param: c.param, fx2: f2.fx, param2: f2.param });
+  }
+  const at = s.getCell(p, row, v), at2 = s.getFx2(p, row, v);
+  s.setCell(p, row, v, {
+    ...cell,
+    ...(cell.fx == null ? { fx: at.fx, param: at.param } : {}),
+    ...(cell.fx2 == null ? { fx2: at2.fx, param2: at2.param } : {}),
+  });
   const end = row + len;
   if (end < plen) {                    // a note-off ends it; a volume or effect there stays
     const e = s.getCell(p, end, v);
@@ -228,9 +237,12 @@ function rewrite(list, f) {
   [...list].sort((x, y) => y.row - x.row).forEach((n) => lift(p, v, n));   // last first keeps the rest tidy
   const rows = [];
   let dropped = 0;
+  const noteAtRow = (r) => { const x = s.getCell(p, r, v).note; return x && x < NOTE_OFF; };
   items.filter((it) => it.t).sort((x, y) => x.t.row - y.t.row).forEach(({ cell, t }) => {
-    if (t.row < 0 || t.row >= s.patlen || rows.includes(t.row)) { dropped++; return; }
-    place(p, v, t.row, t.len, { ...cell, note: t.note });
+    // a row taken by a note that stays is not overwritten
+    if (t.row < 0 || t.row >= s.patlen || rows.includes(t.row) || noteAtRow(t.row)) { dropped++; return; }
+    // and a note that stays after it is not covered: this one ends there
+    place(p, v, t.row, Math.min(t.len, room(p, v, t.row)), { ...cell, note: t.note });
     rows.push(t.row);
   });
   return { rows, dropped };
@@ -244,11 +256,20 @@ function limitMove(list, dRow, dNote) {
   return [clamp(dRow, -r0, len - 1 - r1), clamp(dNote, 1 - n0, NOTES - n1)];
 }
 
+// would moving the notes by dRow put one on the start of a note that stays?
+function blocked(list, dRow) {
+  if (!dRow) return false;
+  const moving = new Set(list.map((n) => n.row));
+  const stay = new Set(voiceNotes(app.pat, app.rollVoice).filter((n) => !moving.has(n.row)).map((n) => n.row));
+  return list.some((n) => stay.has(n.row + dRow));
+}
+
 function moveSelection(dRow, dNote) {
   const list = selected();
   if (!list.length) { showStatus('Select notes first: click one, Shift+click to add, Ctrl+drag a box'); return; }
   [dRow, dNote] = limitMove(list, dRow, dNote);
   if (!dRow && !dNote) return;
+  if (blocked(list, dRow)) { showStatus('Another note starts there: a voice plays one note at a time'); return; }
   change(() => { select(rewrite(list, (n) => ({ row: n.row + dRow, note: n.note + dNote, len: n.len })).rows); });
   if (dNote && list.length) jam(list[0].note + dNote, app.rollVoice, 8, list[0].ins || app.ins);
 }
@@ -370,7 +391,7 @@ gridCv.addEventListener('pointerdown', (e) => {
     return;
   }
   const before = app.song.data.slice();
-  let mode, n0, group = null;
+  let mode, n0, group = null, goodRow = 0;
   if (h.idx >= 0) {
     n0 = h.notes[h.idx];
     mode = h.edge ? 'resize' : 'move';
@@ -406,7 +427,9 @@ gridCv.addEventListener('pointerdown', (e) => {
       lastLen = len;
     } else {                            // move one note, or the whole selection
       const list = group || [n0];
-      const [dRow, dNote] = limitMove(list, m.row - startCol, m.note - startNote);
+      let [dRow, dNote] = limitMove(list, m.row - startCol, m.note - startNote);
+      if (blocked(list, dRow)) dRow = goodRow;          // not onto a note that stays
+      goodRow = dRow;
       // the instrument is written out, so a note keeps its sound wherever it lands
       select(rewrite(list, (n) => ({ row: n.row + dRow, note: n.note + dNote, len: n.len })).rows);
       if (`${dNote}` !== last) { last = `${dNote}`; jam(n0.note + dNote, v, 6, n0.ins || app.ins); }

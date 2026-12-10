@@ -158,6 +158,54 @@ check('MSX note 37 is MIDI 60 (middle C)', toMidiNote(37) === 60);
   check('the imported song has SCC sounds', song.usesScc() && song.insName(SCCINS + 2) !== '', song.insName(SCCINS + 2));
 }
 
+// files from other programs
+{
+  const vq = (n) => { const out = [n & 127]; while ((n >>= 7)) out.unshift((n & 127) | 128); return out; };
+  const tk = (evs) => { const d = evs.flat(); return [0x4d, 0x54, 0x72, 0x6b, 0, 0, (d.length >> 8) & 255, d.length & 255, ...d]; };
+  const head = (n) => [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, n, 0, 96];
+  // a SysEx message before the notes, an unknown chunk, a UTF-8 track name
+  const name = [...new TextEncoder().encode('Bässe\u0001')];
+  const f = [...head(1), 0x58, 0x59, 0x5a, 0x5a, 0, 0, 0, 3, 1, 2, 3, ...tk([
+    [0, 0xf0, 5, 0x7e, 0x7f, 9, 1, 0xf7],
+    [0, 0xff, 0x03, name.length, ...name],
+    [0, 0x90, 60, 100], [...vq(24), 0x80, 60, 0], [0, 0xff, 0x2f, 0],
+  ])];
+  let mm = null, err = '';
+  try { mm = parseMidi(new Uint8Array(f)); } catch (e) { err = e.message; }
+  check('a SysEx message and an unknown chunk are skipped', mm && mm.notes.length === 1 && mm.notes[0].note === 60 && mm.notes[0].end === 24, err || JSON.stringify(mm?.notes));
+  check('a UTF-8 track name, without control characters', mm?.groups[0]?.name === 'Bässe', mm?.groups[0]?.name);
+  check('a whole file is not marked as cut short', mm && !mm.truncated);
+  const cutFile = new Uint8Array(f.slice(0, f.length - 4));
+  let cm = null;
+  try { cm = parseMidi(cutFile); } catch { /* */ }
+  check('a file cut short is marked so', cm && cm.truncated);
+  // a tempo change: the song starts each loop at the first tempo again
+  const t = [...head(1), ...tk([
+    [0, 0xff, 0x51, 3, 0x07, 0xa1, 0x20], [0, 0x90, 60, 100], [...vq(24), 0x80, 60, 0],
+    [...vq(72), 0xff, 0x51, 3, 0x03, 0xd0, 0x90], [0, 0x90, 62, 100], [...vq(96), 0x80, 62, 0], [0, 0xff, 0x2f, 0],
+  ])];
+  const tm = parseMidi(new Uint8Array(t));
+  const base = Song.fromMTK(readFileSync('web/songs/new.mtk'));
+  const { song } = midiToSong(tm, { voices: { [tm.groups[0].key]: 0 }, sounds: {}, drums: [], base, hz: 60 });
+  const c0 = song.getCell(0, 0, 0);
+  check('tempo changes: row 0 sets the first speed again (Fxx)', c0.fx === 0xf && c0.param === song.speed, JSON.stringify(c0));
+  // drums never go on an SCC voice
+  const dr = [...head(1), ...tk([[0, 0x99, 36, 100], [...vq(24), 0x89, 36, 0], [0, 0xff, 0x2f, 0]])];
+  const dm = parseMidi(new Uint8Array(dr));
+  const { song: ds } = midiToSong(dm, { voices: { [dm.groups[0].key]: 4 }, sounds: {}, drums: [{ ins: 6, note: 25 }, { ins: 7, note: 37 }, { ins: 8, note: 61 }], base, hz: 60 });
+  check('drums sent to an SCC voice are left out', !ds.getCell(0, 0, 4).note);
+  // the exported file names each track before its first note
+  const s = Song.fromMTK(readFileSync('web/songs/demo.mtk'));
+  const mid = songToMidi(s);
+  let ok = true, o = 14;
+  while (o < mid.length) {
+    const len = (mid[o + 4] << 24) | (mid[o + 5] << 16) | (mid[o + 6] << 8) | mid[o + 7];
+    if (o > 14 && mid[o + 8] === 0 && (mid[o + 9] & 0xf0) !== 0xf0) ok = false;   // first event at tick 0 is a note
+    o += 8 + len;
+  }
+  check('exported MIDI: the track name comes before the notes at tick 0', ok);
+}
+
 let threw = false;
 try { parseMidi(new Uint8Array([1, 2, 3])); } catch { threw = true; }
 check('not a MIDI file: a clear error', threw);

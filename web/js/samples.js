@@ -24,8 +24,9 @@ export function toLevels(x, gain = 1) {
     err = (want - LEVELS[best]) * 0.5;
     out[i] = best;
   }
-  // fade out so the end does not click
-  for (let i = Math.max(0, n - 24), k = 24; i < n; i++, k--) out[i] = Math.min(out[i], Math.round(8 * k / 24));
+  // fade out so the end does not click (over a quarter of a short sound at most)
+  const F = Math.min(24, n >> 2);
+  for (let i = n - F, k = F; i < n; i++, k--) out[i] = Math.min(out[i], Math.round(8 * k / F));
   return out;
 }
 

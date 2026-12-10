@@ -1,6 +1,7 @@
 // MIDI: play and record from a MIDI keyboard (Web MIDI), and import .mid
 // files onto the three MSX voices.
-import { NOTE_OFF, SCCINS, clamp } from '../mtk.js';
+import { NOTE_OFF, SCCINS, Song, clamp } from '../mtk.js';
+import { sccDefaults } from '../sccdefaults.js';
 import { parseMidi, midiToSong, defaultVoices, fromMidiNote } from '../midifile.js';
 import { app, $, hex, edit, jam, jamOff, loadSong, showStatus, esc } from '../core.js';
 import { enterNote } from './tracker.js';
@@ -80,7 +81,8 @@ $('btn-midi').onclick = connect;
 // importing a .mid file
 // ---------------------------------------------------------------------------
 const dlg = $('dlg-midi');
-let parsed = null, fileName = '';
+let parsed = null, fileName = '', sccNames = null;
+const insName = (i, scc) => (scc ? sccNames : app.song).insName((scc ? SCCINS : 0) + i);
 
 const NOTE_NAMES = ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'];
 // a MIDI note as the tracker will write it (notes outside C-1..B-8 are moved into it)
@@ -95,31 +97,36 @@ export function openMidiImport(buf, name) {
   if (!parsed.notes.length) throw new Error('The MIDI file has no notes');
   fileName = name.replace(/\.midi?$/i, '');
   const voices = defaultVoices(parsed.groups);
-  // voices D-H are the SCC voices (the song gets them if a track goes there)
-  const opts = (sel) => [...'ABCDEFGH'].map((l, i) => `Voice ${l}${i >= 3 ? ' (SCC)' : ''}`).concat('— leave out')
-    .map((t, i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${t}</option>`).join('');
+  for (const g of parsed.groups) if (g.drums && voices[g.key] >= 3) delete voices[g.key];
+  // the SCC sound names: the song's own, or the starting ones it will get
+  sccNames = app.song;
+  if (!app.song.hasSccSounds()) { sccNames = new Song(app.song.data.slice()); sccDefaults(sccNames); }
+  // voices D-H are the SCC voices (the song gets them if a track goes there);
+  // drums are PSG noise, so they go on A-C only
+  const opts = (sel, drums) => [...'ABCDEFGH'].map((l, i) => `Voice ${l}${i >= 3 ? ' (SCC)' : ''}`).concat('— leave out')
+    .map((t, i) => (drums && i >= 3 && i < 8 ? '' : `<option value="${i}"${i === sel ? ' selected' : ''}>${t}</option>`)).join('');
   // a sound for each track: one of the same name (MSXTRACK's own files),
   // else the bass for low parts and a lead for the others
   const lead = findIns(/PLUCK|LEAD|SQUARE/, 1), bass = findIns(/^BASS/, 3);
   const soundFor = (g) => {
     const named = g.name.replace(/^[A-H] /, '').toUpperCase();
     const bank = /^[D-H] /.test(g.name) ? SCCINS : 0;     // an SCC track: the SCC sound's number
-    for (let i = 1; i < 16; i++) if (named && app.song.insName(bank + i) === named) return i;
+    for (let i = 1; i < 16; i++) if (named && insName(i, bank) === named) return i;
     return g.hi < 60 ? bass : lead;
   };
   // the names of the bank the track's voice plays: PSG for A-C, SCC for D-H
   const insOpts = (sel, scc) => Array.from({ length: 15 }, (_, k) => k + 1)
-    .map((i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${scc ? 'S' : ''}${hex(i, 1)} ${esc(app.song.insName((scc ? SCCINS : 0) + i))}</option>`).join('');
+    .map((i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${scc ? 'S' : ''}${hex(i, 1)} ${esc(insName(i, scc))}</option>`).join('');
   $('mi-groups').innerHTML = `<tr><th>Track</th><th>Notes</th><th>Range</th><th>Voice</th><th>Sound</th></tr>${parsed.groups.map((g) => {
     const nm = esc(g.name || `Track ${g.track + 1}`);
     return `<tr><td>${nm} <small>ch ${g.ch + 1}${g.drums ? ' · drums' : ''}</small></td>
       <td>${g.count}</td><td>${g.drums ? '' : `${midiName(g.lo)}–${midiName(g.hi)}`}</td>
-      <td><select data-g="${g.key}" aria-label="Voice for ${nm}">${opts(voices[g.key] ?? 8)}</select></td>
+      <td><select data-g="${g.key}" aria-label="Voice for ${nm}">${opts(voices[g.key] ?? 8, g.drums)}</select></td>
       <td>${g.drums ? '<small>kick, snare, hi-hat</small>' : `<select data-s="${g.key}" aria-label="Sound for ${nm}">${insOpts(soundFor(g), (voices[g.key] ?? 8) >= 3 && (voices[g.key] ?? 8) < 8)}</select>`}</td></tr>`;
   }).join('')}`;
   const nt = parsed.tempos.length - 1;
   $('mi-bpm').textContent = `${Math.round(60e6 / parsed.tempo)} BPM${nt ? ` (and ${nt} tempo change${nt > 1 ? 's' : ''}, written as Fxx)` : ''}`;
-  $('mi-msg').textContent = '';
+  $('mi-msg').textContent = parsed.truncated ? 'This file is cut short: the notes after the cut are missing.' : '';
   dlg.showModal();
 }
 
@@ -130,7 +137,7 @@ $('mi-groups').addEventListener('change', (e) => {
   const s = $('mi-groups').querySelector(`[data-s="${CSS.escape(v.dataset.g)}"]`);
   if (!s) return;
   const scc = +v.value >= 3 && +v.value < 8;
-  [...s.options].forEach((o) => { const i = +o.value; o.textContent = `${scc ? 'S' : ''}${hex(i, 1)} ${app.song.insName((scc ? SCCINS : 0) + i)}`; });
+  [...s.options].forEach((o) => { const i = +o.value; o.textContent = `${scc ? 'S' : ''}${hex(i, 1)} ${insName(i, scc)}`; });
 });
 
 $('mi-go').addEventListener('click', (e) => {
@@ -148,7 +155,11 @@ $('mi-go').addEventListener('click', (e) => {
     rowsPerBeat: +$('mi-rows').value, transpose: clamp(+$('mi-tr').value || 0, -48, 48), name: ((parsed.groups.every((g) => /^[A-H] /.test(g.name)) && parsed.title) || fileName).toUpperCase(),   // MSXTRACK's own files keep the song name
   });
   dlg.close();
-  loadSong(song, `Imported ${fileName}: ${song.length} positions${cut ? ` (the last ${cut} rows did not fit)` : ''}${clamped ? `; ${clamped} notes outside C-1..B-8 were moved into it` : ''}`);
+  const parts = [`Imported ${fileName}: ${song.length} position${song.length === 1 ? '' : 's'}`];
+  if (cut) parts.push(`the last ${cut} rows did not fit`);
+  if (clamped) parts.push(`${clamped} note${clamped === 1 ? '' : 's'} outside C-1..B-8 moved into it`);
+  if (parsed.truncated) parts.push('the file was cut short');
+  loadSong(song, parts.join('; ').trim());
   app.saved = false;
 });
 

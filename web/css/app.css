@@ -10,7 +10,8 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+html { height: 100%; }
+body { min-height: 100%; }   /* not height: the sticky top bar would scroll away past it */
 body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 button, input, select { font: inherit; color: inherit; }
 button { background: linear-gradient(#454d55, #383f46); border: 1px solid var(--edge); border-radius: 4px; padding: 4px 9px; cursor: pointer; }

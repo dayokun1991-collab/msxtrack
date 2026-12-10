@@ -59,7 +59,7 @@ export function toWav({ left, right }, sr = EXPORT_RATE) {
 export async function toMp3({ left, right }, { kbps = 192, sr = EXPORT_RATE, onProgress } = {}) {
   const lame = await loadLame();
   const enc = new lame.Mp3Encoder(right ? 2 : 1, sr, kbps);
-  const g = headroom(left, right), pcm = toPcm16(left, g), pcmR = right ? toPcm16(right, g) : null;
+  const g = headroom(left, right, 0.95), pcm = toPcm16(left, g), pcmR = right ? toPcm16(right, g) : null;
   const out = [];
   const block = 1152 * 20;
   for (let i = 0; i < pcm.length; i += block) {
@@ -73,11 +73,12 @@ export async function toMp3({ left, right }, { kbps = 192, sr = EXPORT_RATE, onP
 }
 
 // 8 voices at full volume can add up to more than full scale: then the whole
-// render is made quieter (the same amount for both channels), not clipped
-function headroom(left, right) {
+// render is made quieter (the same amount for both channels), not clipped.
+// MP3 gets more room (max 0.95): its encoding overshoots the peaks a little
+function headroom(left, right, max = 0.99) {
   let peak = 0;
   for (const ch of right ? [left, right] : [left]) for (let i = 0; i < ch.length; i++) { const a = Math.abs(ch[i]); if (a > peak) peak = a; }
-  return peak > 0.99 ? 0.99 / peak : 1;
+  return peak > max ? max / peak : 1;
 }
 
 function toPcm16(samples, gain = 1) {

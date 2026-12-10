@@ -9,7 +9,12 @@ import { SCHEDULE, FRAMES } from './sfx_schedule.mjs';
 import { runReplayer, diffFrame, root } from './harness.mjs';
 
 const machine = process.argv[2] || 'C-BIOS_MSX1';
-const mtk = readFileSync(path.join(root, 'replayer/example/demo.mtk'));
+const mtk = new Uint8Array(readFileSync(path.join(root, 'replayer/example/demo.mtk')));
+// chained instruments as effects: the laser (10) goes on into the coin (12),
+// and the jump (13) into itself (a chain that goes round: until replaced)
+const INS = 8 + 32 + 128;
+mtk[INS + 10 * 96 + 7] = 12;
+mtk[INS + 13 * 96 + 7] = 13;
 const ref = runReplayer(mtk, { frames: FRAMES, schedule: SCHEDULE, machine });
 const e = new Engine(Song.fromMTK(mtk).data);
 e.playStart(1, 0, 0);

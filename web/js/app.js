@@ -1,6 +1,7 @@
 // MSXTRACK Studio: an FL Studio-style editor for MSX music.
 import { Song, MAXPAT, clamp } from './mtk.js';
 import { FX } from './hints.js';
+import { sccIsDefault } from './sccdefaults.js';
 import { renderSong, toWav, toMp3 } from './export.js';
 import { makeRom, loadTemplate } from './rom.js';
 import { makeVgm } from './vgm.js';
@@ -199,7 +200,7 @@ $('oct-up').onclick = () => setOctave(app.octave + 1);
 // ---------------------------------------------------------------------------
 $('btn-undo').onclick = () => undoRedo(false);
 $('btn-redo').onclick = () => undoRedo(true);
-$('hz').onchange = (e) => { app.hz = +e.target.value; audio.send({ type: 'hz', hz: app.hz }); renderAll(); };
+$('hz').onchange = (e) => { app.hz = +e.target.value; audio.send({ type: 'hz', hz: app.hz }); saveUI(); renderAll(); };
 $('volume').oninput = (e) => { audio.volume = e.target.value / 100; audio.send({ type: 'volume', volume: audio.volume }); renderAll(); };
 
 $('btn-new').onclick = async () => {
@@ -233,7 +234,7 @@ function download(blob, name) {
 }
 
 function saveMTK() {
-  download(new Blob([app.song.toMTK({ sounds: app.scc })], { type: 'application/octet-stream' }), `${fileBase()}.mtk`);
+  download(new Blob([app.song.toMTK({ sounds: app.scc || !sccIsDefault(app.song) })], { type: 'application/octet-stream' }), `${fileBase()}.mtk`);
   app.saved = true;
   saveNow();
   showStatus('Saved as .MTK – it also loads on a real MSX');
@@ -328,6 +329,7 @@ window.addEventListener('beforeunload', () => { saveUI(); saveNow(); });
     app.mixer.pan = app.mixer.pan.map((p, v) => ui.mixer.pan?.[v] ?? p);
   }
   app.scc = !!ui?.scc;
+  if (ui?.hz === 50 || ui?.hz === 60) { app.hz = ui.hz; $('hz').value = String(ui.hz); }
   if (ui?.mode) app.mode = ui.mode;
   if (ui?.rollVoice != null) app.rollVoice = ui.rollVoice;
   const restored = restoreSong();

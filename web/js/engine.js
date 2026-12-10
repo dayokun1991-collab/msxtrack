@@ -200,10 +200,12 @@ export class Engine {
     const d = this.data;
     let any = 0;
     for (let k = 1; k < NSMP; k++) if (d[SMPBASE + k * 2] | d[SMPBASE + k * 2 + 1]) { any = 1; break; }
-    if (!any) return;                      // no SMPL chunk: the replayer skips it all
+    // a library preview (spare instrument 0) brings its own sample, in the spare sample slot 0
+    const pv = this.previewSmp && c.insOff === this.insAddr(0);
+    if (!any && !pv) return;               // no SMPL chunk: the replayer skips it all
     const i = this.ch.indexOf(c), ci = i < 0 ? 3 : i;
-    const k = d[c.insOff + I_SHAPE] >> 4;
-    const len = k ? d[SMPBASE + k * 2] | (d[SMPBASE + k * 2 + 1] << 8) : 0;
+    const k = pv ? 0 : d[c.insOff + I_SHAPE] >> 4;
+    const len = k || pv ? d[SMPBASE + k * 2] | (d[SMPBASE + k * 2 + 1] << 8) : 0;
     if (len) {
       if (ci >= 3) return;                 // not on the effect voice
       this.smpPtr = SMPDATA + k * (SMPMAX / 2);
@@ -250,9 +252,19 @@ export class Engine {
     for (const k in c) c[k] = 0;            // the Z80 code clears all 32 bytes
     c.vol = 15; c.fx = 0xff; c.fx2 = 0xff; c.cut = 0xff; c.novr = 0xff;
     c.insOff = this.insAddr(ins);
-    const d = this.data, len = d[c.insOff + I_LEN], loop = d[c.insOff + I_LOOP];
-    let spd = d[c.insOff + I_SPEED] || 1;
-    this.sfxTime = loop < len ? 0 : (len * spd) & 0xffff;
+    // its length in frames: steps * speed, along a chain of instruments too;
+    // 0 (until stopped) if the last one loops or the chain goes round
+    const d = this.data;
+    let t = 0, a = c.insOff, k = 16;
+    for (;;) {
+      if (k-- === 0) { t = 0; break; }
+      t = (t + d[a + I_LEN] * (d[a + I_SPEED] || 1)) & 0xffff;
+      const next = d[a + I_NEXT] & 15;
+      if (next) { a = this.insAddr(next); continue; }
+      if (d[a + I_LOOP] < d[a + I_LEN]) t = 0;
+      break;
+    }
+    this.sfxTime = t;
     this.sfxChan = chan;
     this.sfxCh = c;
     this.triggerNote(c, note);

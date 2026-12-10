@@ -1,6 +1,6 @@
 // AudioWorklet: plays the song live and reports the position to the page.
 import { Synth } from './synth.js';
-import { TOTAL } from './mtk.js';
+import { TOTAL, SMPBASE, SMPDATA } from './mtk.js';
 
 class MsxTrackProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -29,13 +29,16 @@ class MsxTrackProcessor extends AudioWorkletProcessor {
     const e = this.synth.engine;
     switch (m.type) {
       case 'song': this.synth.setSong(m.data); break;
-      case 'play': e.playStart(m.mode, m.ord, m.row); this.port.postMessage({ type: 'pos', ord: m.ord, row: m.row, playing: m.mode }); break;
-      case 'playpat': this.loopPat = m.pat; e.playPattern(m.pat, m.row); this.port.postMessage({ type: 'pos', ord: -1, pat: m.pat, row: m.row, playing: 2 }); break;
+      case 'play': e.previewSmp = 0; e.playStart(m.mode, m.ord, m.row); this.port.postMessage({ type: 'pos', ord: m.ord, row: m.row, playing: m.mode }); break;
+      case 'playpat': e.previewSmp = 0; this.loopPat = m.pat; e.playPattern(m.pat, m.row); this.port.postMessage({ type: 'pos', ord: -1, pat: m.pat, row: m.row, playing: 2 }); break;
       case 'mix': this.synth.setMix(m.gain, m.pan); break;
       case 'stop': e.playStop(); this.port.postMessage({ type: 'pos', ord: e.ordpos, row: e.row, playing: 0 }); break;
       case 'jam': e.jam(m.ch, m.note, m.iv, m.fl, m.par, m.cut); break;
       case 'jamdata': // preview an instrument that is not in the song: it uses the spare slot 0
-        e.data.set(m.bytes, 160); e.setInstr(e.ch[m.ch], 0); e.jam(m.ch, m.note, 0, 0, 0, m.cut); break;
+        e.data.set(m.bytes, 160);
+        e.previewSmp = m.sample ? 1 : 0;      // its own sample drum: in the spare sample slot 0
+        if (m.sample) { e.data[SMPBASE] = m.slen & 255; e.data[SMPBASE + 1] = m.slen >> 8; e.data.set(m.sample, SMPDATA); }
+        e.setInstr(e.ch[m.ch], 0); e.jam(m.ch, m.note, 0, 0, 0, m.cut); break;
       case 'sfx': e.sfx(m.ins, m.note, m.ch); break;          // like the game replayer's mtk_sfx
       case 'sfxstop': e.sfxStop(); break;
       case 'jamoff': if (!e.playing) e.voice(m.ch).active = 0; break;

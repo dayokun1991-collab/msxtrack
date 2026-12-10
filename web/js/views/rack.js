@@ -9,6 +9,8 @@ import {
 import { setIns } from './instrument.js';
 
 const rows = $('rk-rows');
+// the step buttons are one Tab stop: the arrow keys move between them
+const cur = { i: -1, r: 0 };
 const VOICES = VOICE_NAMES;
 // a line moves between the voices of its own chip (PSG A-C or SCC D-H)
 const sameChip = (v) => (isSccVoice(v) ? [3, 4, 5, 6, 7] : [0, 1, 2]);
@@ -18,6 +20,9 @@ function render() {
   const s = app.song, len = s.patlen, p = app.pat;
   const insOf = Array.from({ length: voiceCount() }, (_, v) => voiceInstruments(p, v));
   let h = '';
+  const shown = app.rack.map((ch, i) => i).filter((i) => app.rack[i].voice < voiceCount());
+  if (!shown.includes(cur.i)) cur.i = shown[0] ?? -1;
+  cur.r = clamp(cur.r, 0, len - 1);
   app.rack.forEach((ch, i) => {
     if (ch.voice >= voiceCount()) return;      // SCC lines while the SCC is off
     let st = '';
@@ -27,7 +32,7 @@ function render() {
       const mine = isNote && insOf[ch.voice][r] === ch.ins;
       const cls = mine ? (c.note === ch.note ? ' on' : ' on alt') : isNote ? ' busy' : c.note === 97 ? ' off' : '';
       const title = mine ? noteName(c.note) : isNote ? `voice ${VOICES[ch.voice]} plays ${esc(s.insName(insOf[ch.voice][r]) || '?')} here` : `step ${r + 1}`;
-      st += `<button class="st g${(r >> 2) & 1}${cls}" data-r="${r}" title="${title}" aria-pressed="${mine}"></button>`;
+      st += `<button class="st g${(r >> 2) & 1}${cls}" data-r="${r}" title="${title}" aria-pressed="${mine}" aria-label="${esc(s.insName(ch.ins) || insLabel(ch.ins))} step ${r + 1}" tabindex="${i === cur.i && r === cur.r ? 0 : -1}"></button>`;
     }
     h += `<div class="rk-row${ch.ins === app.ins ? ' sel' : ''}" data-i="${i}" style="--c:${insColor(ch.ins)}">
       <select class="rk-voice" aria-label="Voice" title="${isSccVoice(ch.voice) ? 'SCC voice' : 'MSX voice'}">${sameChip(ch.voice).map((v) => `<option value="${v}"${v === ch.voice ? ' selected' : ''}>${VOICES[v]}</option>`).join('')}</select>
@@ -38,9 +43,49 @@ function render() {
       <button class="rk-del" title="Remove from the rack (the notes stay)">×</button>
     </div>`;
   });
+  const had = rows.contains(document.activeElement) && document.activeElement.classList.contains('st');
   rows.innerHTML = h;
+  if (had) stepButton(cur.i, cur.r)?.focus();     // the step keeps the focus after a redraw
   onPos();
 }
+
+const stepButton = (i, r) => rows.querySelector(`.rk-row[data-i="${i}"] .st[data-r="${r}"]`);
+
+// Enter / Space toggle the step; the arrow keys move (Home / End: the row's ends)
+function toggleStep(ch, r) {
+  const on = !stepIsMine(ch, r);
+  edit(() => setStep(ch, r, on));
+  if (on) jam(ch.note, ch.voice, 8, ch.ins);
+}
+rows.addEventListener('click', (e) => {
+  const b = e.target.closest('.st');
+  if (!b || e.detail !== 0) return;         // the mouse uses pointerdown; this is a key
+  const i = +b.closest('.rk-row').dataset.i;
+  cur.i = i; cur.r = +b.dataset.r;
+  toggleStep(app.rack[i], cur.r);
+});
+rows.addEventListener('keydown', (e) => {
+  const b = e.target.closest?.('.st');
+  if (!b || e.ctrlKey || e.metaKey || e.altKey) return;
+  const shown = [...rows.querySelectorAll('.rk-row')].map((x) => +x.dataset.i);
+  let k = shown.indexOf(+b.closest('.rk-row').dataset.i), r = +b.dataset.r;
+  const len = app.song.patlen;
+  if (e.key === 'ArrowLeft') r = Math.max(0, r - 1);
+  else if (e.key === 'ArrowRight') r = Math.min(len - 1, r + 1);
+  else if (e.key === 'ArrowUp') k = Math.max(0, k - 1);
+  else if (e.key === 'ArrowDown') k = Math.min(shown.length - 1, k + 1);
+  else if (e.key === 'Home') r = 0;
+  else if (e.key === 'End') r = len - 1;
+  else return;
+  e.preventDefault(); e.stopPropagation();
+  const old = stepButton(cur.i, cur.r);
+  cur.i = shown[k]; cur.r = r;
+  const nb = stepButton(cur.i, cur.r);
+  if (!nb) return;
+  if (old) old.tabIndex = -1;
+  nb.tabIndex = 0;
+  nb.focus();
+});
 
 function onPos() {
   if (app.view !== 'rack') return;
@@ -69,6 +114,7 @@ rows.addEventListener('pointerdown', (e) => {
   if (!b || e.button !== 0) return;
   e.preventDefault();
   const ch = app.rack[+b.closest('.rk-row').dataset.i];
+  cur.i = +b.closest('.rk-row').dataset.i; cur.r = +b.dataset.r;
   const paintOn = !stepIsMine(ch, +b.dataset.r);
   const before = app.song.data.slice();
   const done = new Set();

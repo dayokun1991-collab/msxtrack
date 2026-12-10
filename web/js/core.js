@@ -1,6 +1,6 @@
 // Shared state, audio, undo and storage for all the windows of MSXTRACK Web.
 import { Song, clamp, NINS, MAXPAT, NVOICES, SCCINS } from './mtk.js';
-import { sccDefaults } from './sccdefaults.js';
+import { sccDefaults, sccIsDefault } from './sccdefaults.js';
 
 export const $ = (id) => document.getElementById(id);
 export const hex = (v, n = 2) => v.toString(16).toUpperCase().padStart(n, '0');
@@ -170,10 +170,11 @@ export async function jam(note, voice, cut = 0xff, ins = app.ins) {
   await audio.cmd({ type: 'jam', ch: voice, note, iv: (ins & 15) << 4, fl: 0, par: 0, cut });
 }
 // preview 96 instrument bytes (a library sound) without putting them in the song
-export async function jamPreset(bytes, note, voice, cut = 0xff) {
+// (sample: { len, data } packed 4-bit, the sound's own sample drum)
+export async function jamPreset(bytes, note, voice, cut = 0xff, sample = null) {
   if (isSccVoice(voice)) voice = 0;           // library sounds are PSG instruments
   if (app.playing && cut === 0xff) cut = 18;
-  await audio.cmd({ type: 'jamdata', ch: voice, note, bytes: Array.from(bytes), cut });
+  await audio.cmd({ type: 'jamdata', ch: voice, note, bytes: Array.from(bytes), cut, ...(sample ? { sample: Array.from(sample.data), slen: sample.len } : {}) });
 }
 export function jamOff(voice) { audio.send({ type: 'jamoff', ch: voice }); }
 
@@ -323,7 +324,7 @@ export function autosave() {
 export function saveNow() {
   clearTimeout(saveTimer);
   try {
-    const b = app.song.toMTK({ sounds: app.scc });   // SCC switched off: its unused sounds go
+    const b = app.song.toMTK({ sounds: app.scc || !sccIsDefault(app.song) });   // SCC off: starting sounds go, your own stay
     let s = '';
     for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
     localStorage.setItem(STORE_KEY, JSON.stringify({ mtk: btoa(s), saved: app.saved }));
@@ -345,7 +346,7 @@ export function restoreSong() {
 export function saveUI() {
   try {
     localStorage.setItem(UI_KEY, JSON.stringify({
-      rack: app.rack, mixer: app.mixer, view: app.view, mode: app.mode, rollVoice: app.rollVoice, insUi: app.insUi, scc: app.scc,
+      rack: app.rack, mixer: app.mixer, view: app.view, mode: app.mode, rollVoice: app.rollVoice, insUi: app.insUi, scc: app.scc, hz: app.hz,
     }));
   } catch { /* storage unavailable */ }
 }
@@ -379,8 +380,18 @@ for (const t of ['input', 'change', 'focusout']) {
       // a redraw can replace the field that has the focus now (Tab to the next
       // box): give the focus back to the new field in its place
       const a = document.activeElement, key = a && a !== document.body ? (a.id ? `#${CSS.escape(a.id)}` : a.getAttribute('aria-label') ? `[aria-label="${CSS.escape(a.getAttribute('aria-label'))}"]` : null) : null;
+      let all = false;                 // all its text selected (as Tab leaves it)
+      try { all = a.selectionStart == null || (a.selectionStart === 0 && a.selectionEnd === a.value.length); } catch { /* no text */ }
       for (const v of views) v.render?.();
-      if (key && !document.contains(a)) document.querySelector(key)?.focus();
+      if (key && !document.contains(a)) {
+        const n = document.querySelector(key);
+        if (n) {
+          n.focus();
+          // Tab selects all the text of the box it lands in: the new box too,
+          // so the next number typed replaces it
+          if (all && n.select) n.select();
+        }
+      }
     });
   }, true);
 }

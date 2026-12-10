@@ -1,5 +1,5 @@
 // Browser: song settings, instruments, patterns and example songs.
-import { MAXPAT, Song, INSSZ, SCCINS, I_SHAPE } from '../mtk.js';
+import { MAXPAT, Song, INSSZ, SCCINS, I_SHAPE, I_NEXT, NSMP } from '../mtk.js';
 import { PRESETS, CATEGORIES, presetBytes } from '../presets.js';
 import {
   app, $, hex, edit, registerView, renderAll, setVal, insColor, patColor, jam, jamOff,
@@ -15,8 +15,8 @@ function render() {
   setVal('song-rows', s.patlen);
   setVal('song-groove', s.groove.join(' '));
   $('song-scc').checked = app.scc;
-  const secs = (s.length * s.patlen * s.rowTicks) / (app.hz === 50 ? 50.159 : 59.923);
-  $('song-info').textContent = `${s.length} positions · ${Math.floor(secs / 60)}:${String(Math.round(secs % 60)).padStart(2, '0')} long`;
+  const secs = Math.round(s.playFrames() / (app.hz === 50 ? 50.159 : 59.923));
+  $('song-info').textContent = `${s.length} position${s.length === 1 ? '' : 's'} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} long`;
   renderInsList();
   renderPatList();
   renderLibrary();
@@ -196,19 +196,46 @@ function renderLibrary() {
   $('lib-target').textContent = isSccIns(app.ins) ? 'a PSG instrument (select one)' : `${insLabel(app.ins)} ${app.song.insName(app.ins) || ''}`.trim();
 }
 
+// a slot for a sample brought from another song: the same sample if the song
+// has it, else a slot no sample and no instrument uses (-1: none free)
+function sampleSlot(vals) {
+  const s = app.song;
+  for (let k = 1; k < NSMP; k++) {
+    const L = s.sampleLength(k);
+    if (L === vals.length && s.getSample(k).every((v, i) => v === vals[i])) return k;
+  }
+  const used = new Set();
+  for (let i = 1; i < 16; i++) used.add(s.data[s.insOffset(i) + I_SHAPE] >> 4);
+  for (let k = 1; k < NSMP; k++) if (!s.sampleLength(k) && !used.has(k)) return k;
+  return -1;
+}
+
 function useSound(p) {
   if (isSccIns(app.ins)) { showStatus('Library sounds are PSG instruments: select a PSG instrument (A–C) first'); return; }
   const o = app.song.insOffset(app.ins);
-  // the instrument's sample drum stays (the shape byte's high nibble)
-  const smp = app.song.data[o + I_SHAPE] & 0xf0;
   const bytes = p.bytes.slice(0, INSSZ);
+  const notes = [];
+  let smp = app.song.data[o + I_SHAPE] & 0xf0, slot = 0;
+  if (p.cat === 'file') {
+    // a sound from another song: its chain pointed at that song's instruments
+    if (bytes[I_NEXT]) { bytes[I_NEXT] = 0; notes.push('its "then play" chain is left out'); }
+    // and its sample drum comes with it
+    smp = 0;
+    if (p.sample) {
+      slot = sampleSlot(p.sample);
+      if (slot > 0) { smp = slot << 4; notes.push(`its sample drum is sample ${slot}`); }
+      else notes.push('its sample drum is left out: all 15 sample slots are in use');
+    }
+  } else if (smp) notes.push(`it keeps sample drum ${smp >> 4}`);   // the instrument's own sample stays
   bytes[I_SHAPE] = (bytes[I_SHAPE] & 15) | smp;
   const changed = edit(() => {
-    if (bytes.every((b, i) => b === app.song.data[o + i])) return false;
+    const same = bytes.every((b, i) => b === app.song.data[o + i]) && !(slot > 0 && !app.song.sampleLength(slot));
+    if (same) return false;
+    if (slot > 0 && !app.song.sampleLength(slot)) app.song.setSample(slot, p.sample);
     app.song.data.set(bytes, o);
     return true;
   });
-  showStatus(changed ? `${p.name} is now instrument ${hex(app.ins, 1)}${smp ? ` (it keeps sample drum ${smp >> 4})` : ''} – Ctrl+Z brings the old sound back`
+  showStatus(changed ? `${p.name} is now instrument ${hex(app.ins, 1)}${notes.length ? ` (${notes.join('; ')})` : ''} – Ctrl+Z brings the old sound back`
     : `Instrument ${hex(app.ins, 1)} already is ${p.name}`);
 }
 
@@ -224,7 +251,19 @@ $('lib-list').addEventListener('click', (e) => {
   const list = libSounds();
   if (b.dataset.use != null) { useSound(list[+b.dataset.use]); return; }
   lib.sel = +b.dataset.k;
-  jamPreset(list[lib.sel].bytes, app.octave * 12 + 1, 0, 40);
+  const snd = list[lib.sel];
+  // a sound from another song plays with its own sample drum (or none), not this song's
+  let bytes = snd.bytes, sample = null;
+  if (snd.cat === 'file') {
+    bytes = snd.bytes.slice();
+    bytes[I_NEXT] = 0;
+    if (snd.sample) {
+      const data = new Uint8Array((snd.sample.length + 1) >> 1);
+      snd.sample.forEach((v, i) => { data[i >> 1] |= (v & 15) << (i & 1 ? 0 : 4); });
+      sample = { len: snd.sample.length, data };
+    } else bytes[I_SHAPE] &= 15;
+  }
+  jamPreset(bytes, app.octave * 12 + 1, 0, 40, sample);
   // mark it in place: rebuilding the list would break a double-click
   document.querySelectorAll('#lib-list .lib-item').forEach((el, k) => {
     el.classList.toggle('sel', k === lib.sel);
@@ -252,7 +291,8 @@ export function loadLibraryFile(buf, fileName) {
     const name = s.insName(i);
     // skip slots nobody has touched: no name and silent steps
     if (!name && !bytes.some((b, k) => k >= 16 && b)) continue;
-    lib.fileSounds.push({ name: name || `INSTR ${hex(i, 1)}`, cat: 'file', bytes });
+    const k = bytes[I_SHAPE] >> 4, sample = k && s.sampleLength(k) ? s.getSample(k) : null;
+    lib.fileSounds.push({ name: name || `INSTR ${hex(i, 1)}`, cat: 'file', bytes, sample });
   }
   lib.file = fileName.replace(/\.mtk$/i, '').slice(0, 14).toUpperCase() || 'FILE';
   lib.cat = 'file'; lib.sel = -1;
