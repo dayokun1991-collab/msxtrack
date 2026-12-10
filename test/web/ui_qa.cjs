@@ -145,6 +145,45 @@ function midi(name) {
   const pasted = await ev((p) => { const s = window.msxtrack.app.song; for (let r = 0; r < s.patlen; r++) { const c = s.getCell(p, r, 1); if (c.note === 49) return c; } return null; }, P);
   check('a pasted note keeps its second effect', pasted && pasted.fx2 === 10, JSON.stringify(pasted));
 
+  // ---- SCC: switching it on is an undo step ----
+  await page.click('#tab-tracker');
+  await ev(() => { const a = window.msxtrack.app; a.undo.length = 0; });
+  const sccOn = await ev(() => window.msxtrack.app.scc);
+  if (sccOn) { await page.uncheck('#song-scc').catch(() => {}); }
+  await page.check('#song-scc');
+  await page.waitForTimeout(100);
+  await page.focus('#grid');
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(100);
+  const afterUndo = await ev(() => ({ scc: window.msxtrack.app.scc, box: document.getElementById('song-scc').checked }));
+  check('Undo after switching the SCC on switches it off again', !afterUndo.scc && !afterUndo.box, JSON.stringify(afterUndo));
+  await page.check('#song-scc');
+  await page.waitForTimeout(100);
+
+  // ---- tracker: the cursor row is in view, also on voice H ----
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await page.click('#grid .prow[data-row="0"] .rn');
+  await page.focus('#grid');
+  for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowDown');
+  const inView = await ev(() => {
+    const g = document.getElementById('grid'), r = g.querySelector('.prow.cur').getBoundingClientRect(), gr = g.getBoundingClientRect();
+    return r.top >= gr.top && r.bottom <= gr.bottom;
+  });
+  check('the cursor row stays in view in the tracker', inView);
+  await ev(() => { const a = window.msxtrack.app; a.ins = 2; a.ch = 0; a.col = 0; });
+  for (let i = 0; i < 7; i++) await page.keyboard.press('Tab');
+  await page.waitForTimeout(100);
+  const side = await ev(() => {
+    const a = window.msxtrack.app, sc = document.getElementById('trk-scroll'), f = document.querySelector('#grid .f.cur').getBoundingClientRect(), sr = sc.getBoundingClientRect();
+    const rn = document.querySelector('#grid .prow.cur .rn').getBoundingClientRect();
+    return { ch: a.ch, ins: a.ins, inView: f.left >= sr.left && f.right <= sr.right, scrolled: sc.scrollLeft > 0, rnShown: rn.left >= sr.left - 1 };
+  });
+  check('the tracker scrolls sideways to show voice H', side.ch === 7 && side.inView && side.scrolled, JSON.stringify(side));
+  check('the row numbers stay in view when scrolled sideways', side.rnShown);
+  check('on an SCC voice the SCC instrument with the same number is selected', side.ins === 16 + 2, side.ins);
+  check('... and the status says so', /plays SCC instrument S2/.test(await status()), await status());
+  await page.setViewportSize({ width: 1600, height: 1000 });
+
   check('no page errors', errors.length === 0, errors.join(' | '));
   await browser.close();
   console.log(`RESULT fails=${fails}`);

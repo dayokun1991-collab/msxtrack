@@ -83,7 +83,7 @@ function onLevels(m) {
   const st = $('sfx-state');
   if (!m.sfx) { st.textContent = 'No effect playing'; return; }
   const name = last ? app.song.insName(last.ins) || `instrument ${last.ins}` : 'effect';
-  st.textContent = `${name} on voice ${'ABC'[m.sfx.ch]}${m.sfx.left ? ` – ${m.sfx.left} frames left` : ' – loops until Stop effect'}`;
+  st.textContent = `${name} on voice ${'ABC'[m.sfx.ch]}${m.sfx.left ? ` – ${m.sfx.left} frame${m.sfx.left === 1 ? '' : 's'} left` : ' – loops until Stop effect'}`;
 }
 
 registerView({ render, onLevels, onPos: () => { if (open) $('sfx-play').textContent = app.playing ? '■ Music' : '▶ Music'; } });

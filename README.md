@@ -333,14 +333,17 @@ https://dayokun1991-collab.github.io/msxtrack/app/
     cursor, and while the song plays they record onto the row that is
     playing (with a note-off where you let go). Middle C is C-4.
   * *Import:* **Open…** a `.mid` file. Choose a voice and a sound for each
-    track; tracks on one voice are merged (highest note wins) and General
+    track (voices D–H are the SCC voices, which play the SCC sound with the
+    chosen number); tracks on one voice are merged (highest note wins) and General
     MIDI drums become kick, snare and hi-hat. The tempo sets the speed and
     the patterns are cut into 64-row pieces (repeats are shared).
   * *Export:* Export → *MIDI* writes one track per voice and instrument
     (like the rack's lines), with the tempo and the song's speed changes.
-    Files MSXTRACK wrote import back to the same voices and sounds.
+    Files MSXTRACK wrote import back to the same voices and sounds, SCC
+    voices included.
 * **VGM export:** the song as the sound chip's register writes (VGM 1.61,
-  AY-3-8910 at the MSX clock, 50 or 60 Hz) for VGM players and chiptune
+  AY-3-8910 at the MSX clock, plus the K051649 SCC when the song uses
+  voices D–H; 50 or 60 Hz) for VGM players and chiptune
   archives, with a GD3 tag (title, system MSX). The song plays once as an
   intro, then loops from its loop point. `test/web/vgm_test.mjs` reads the
   files back like a player and checks every frame against the engine.

@@ -10,8 +10,11 @@ proc logit {} {
     for {set i 0} {$i < 14} {incr i} { append s [debug read "PSG regs" $i] " " }
     puts $::log $s
   }
+  # with an SCC cartridge (SCC=1): remember whether its voices were switched on
+  if {[info exists ::env(SCC)] && ![catch {debug read "SCC SCC" 0xAF} en] && $en} { set ::sccon 1 }
   incr ::n
 }
+set ::sccon 0
 proc vol {} { expr {[psgreg 8] + [psgreg 9] + [psgreg 10]} }
 # log from the first frame the hook runs
 debug set_bp $::sym(hook) {} logit
@@ -27,6 +30,7 @@ at 6 {
 proc wait_log {} {
   if {$::n >= $::env(FRAMES)} {
     close $::log
+    if {[info exists ::env(SCC)]} { check "the SCC voices play" {$::sccon} }
     type " "
     after time 0.4 {
       check "SPACE stops the music" {[peek $::sym(mtk_PL_PLAYING)] == 0 && [vol] == 0}

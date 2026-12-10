@@ -245,7 +245,7 @@ const EXP_ABOUT = {
   wav: 'Played by the same engine and sound chip emulation as on a real MSX. Uncompressed.',
   rom: 'A cartridge image (up to 32KB) that plays the song on any MSX, or in an emulator such as openMSX or WebMSX. SPACE stops and starts it.',
   mid: 'The notes of each voice and instrument as MIDI tracks, for other music programs (the MSX sounds themselves stay behind).',
-  vgm: 'The sound chip\'s register writes (VGM 1.61, AY-3-8910) for VGM players such as foobar2000 or VGMPlay. Loops at the song\'s loop point; uses the 50/60 Hz setting.',
+  vgm: 'The sound chip\'s register writes (VGM 1.61: the AY-3-8910, and the K051649 SCC when the song uses voices D–H) for VGM players such as foobar2000 or VGMPlay. Loops at the song\'s loop point; uses the 50/60 Hz setting.',
 };
 function expFormat() {
   const fmt = dlgExport.querySelector('input[name=fmt]:checked').value;

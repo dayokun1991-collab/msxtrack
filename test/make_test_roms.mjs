@@ -5,6 +5,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Song } from '../web/js/mtk.js';
 import { makeRom } from '../web/js/rom.js';
+import { sccSong } from './replayer/scc_song.mjs';
 
 const out = process.argv[2];
 const template = new Uint8Array(readFileSync('web/rom/songrom.bin'));
@@ -24,7 +25,9 @@ for (let i = 0; i < 30; i++) {
 }
 big.loop = 0;
 big.name = 'BIG TEST SONG';
-for (const [name, s] of [['small', demo], ['big', big]]) {
+const scc = sccSong();
+scc.name = 'SCC TEST SONG';
+for (const [name, s] of [['small', demo], ['big', big], ['scc', scc]]) {
   const { rom, size, patterns } = makeRom(template, s);
   writeFileSync(`${out}/${name}.rom`, rom);
   writeFileSync(`${out}/${name}.mtk`, s.compacted().toMTK());

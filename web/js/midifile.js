@@ -1,6 +1,7 @@
 // Standard MIDI files (.mid): read them into a song, and write a song as one.
 // MSX note n = MIDI note n + 23 below: note 37 (C-4) is middle C, MIDI 60.
-import { Song, NOTE_OFF, MAXPAT, ORDMAX, clamp } from './mtk.js';
+import { Song, NOTE_OFF, MAXPAT, ORDMAX, NVOICES, SCCINS, SCCIBASE, clamp } from './mtk.js';
+import { sccDefaults } from './sccdefaults.js';
 
 export const MIDI_OFFSET = 23;
 export const toMidiNote = (n) => n + MIDI_OFFSET;
@@ -77,9 +78,9 @@ export function parseMidi(buf) {
 // which voice each group goes to at first: the busiest tunes, then drums
 export function defaultVoices(groups) {
   const out = {}, free = [0, 1, 2];
-  // tracks MSXTRACK wrote are named after their voice: "A PLUCK"
-  if (groups.length && groups.every((g) => /^[ABC] /.test(g.name))) {
-    for (const g of groups) out[g.key] = 'ABC'.indexOf(g.name[0]);
+  // tracks MSXTRACK wrote are named after their voice: "A PLUCK", "D BELL"
+  if (groups.length && groups.every((g) => /^[A-H] /.test(g.name))) {
+    for (const g of groups) out[g.key] = 'ABCDEFGH'.indexOf(g.name[0]);
     return out;
   }
   const mel = groups.filter((x) => !x.drums).sort((a, c) => c.count - a.count);
@@ -98,13 +99,19 @@ function drumKind(m) {
 }
 
 // Build a song from parsed MIDI.
-//   voices: { groupKey: 0|1|2 } (missing = left out)
+//   voices: { groupKey: 0-7 } (missing = left out; 3-7 are the SCC voices D-H,
+//   which play the SCC instrument with the same number)
 //   sounds: { groupKey: instrument } for tunes; drums: [kick, snare, hat] as { ins, note }
 //   base: a Song whose instruments are kept; rowsPerBeat: 4 = 16th notes
 // returns { song, rows, cut, clamped } (cut = rows that did not fit,
 // clamped = notes outside C-1..B-8 that were moved into it)
+// an instrument number from the dialog, in the bank of voice v
+const insFor = (i, v) => (v >= 3 ? SCCINS + ((i & 15) || 1) : i);
+
 export function midiToSong(midi, { voices, sounds, drums, base, hz = 60, rowsPerBeat = 4, transpose = 0, name = 'MIDI' }) {
   const song = new Song(base.data.subarray(0, 1696));
+  song.data.set(base.data.subarray(SCCIBASE), SCCIBASE);      // SCC instruments, waves, samples
+  if (Object.values(voices).some((v) => v >= 3)) sccDefaults(song);   // SCC sounds, if it had none
   song.name = name.slice(0, 16);
   song.patlen = 64;
   song.loop = 0;
@@ -121,7 +128,7 @@ export function midiToSong(midi, { voices, sounds, drums, base, hz = 60, rowsPer
     if (sp !== lastSpeed) { speedAt.set(row, sp); lastSpeed = sp; }
   }
   let clamped = 0;
-  const lanes = [[], [], []];
+  const lanes = Array.from({ length: NVOICES }, () => []);
   for (const n of midi.notes) {
     const v = voices[`${n.track}:${n.ch}`];
     if (v == null) continue;
@@ -129,11 +136,11 @@ export function midiToSong(midi, { voices, sounds, drums, base, hz = 60, rowsPer
     const end = Math.max(row + 1, Math.round(n.end / tpr));
     if (n.ch === 9) {
       const k = drumKind(n.note);
-      lanes[v].push({ row, end: -1, note: drums[k].note, ins: drums[k].ins, pri: 3 - k, drum: true });
+      lanes[v].push({ row, end: -1, note: drums[k].note, ins: insFor(drums[k].ins, v), pri: 3 - k, drum: true });
     } else {
       const want = fromMidiNote(n.note) + transpose, note = clamp(want, 1, 96);
       if (note !== want) clamped++;
-      lanes[v].push({ row, end, note, ins: sounds[`${n.track}:${n.ch}`] || 1, pri: n.note, drum: false });
+      lanes[v].push({ row, end, note, ins: insFor(sounds[`${n.track}:${n.ch}`] || 1, v), pri: n.note, drum: false });
     }
   }
   let rows = 0;
@@ -144,7 +151,7 @@ export function midiToSong(midi, { voices, sounds, drums, base, hz = 60, rowsPer
   rows = Math.min(rows, maxRows);
   const npat = Math.max(1, Math.ceil(rows / 64));
   // one long track per voice, then cut into 64-row patterns
-  const cells = [0, 1, 2].map(() => new Array(npat * 64).fill(null));
+  const cells = lanes.map(() => new Array(npat * 64).fill(null));
   lanes.forEach((l, v) => {
     const byRow = new Map();
     for (const e of l) {                        // one note per row: the highest / kick first
@@ -167,13 +174,13 @@ export function midiToSong(midi, { voices, sounds, drums, base, hz = 60, rowsPer
   const seen = new Map();
   let pats = 0, positions = 0;
   for (let i = 0; i < npat; i++) {
-    const key = [0, 1, 2].map((v) => cells[v].slice(i * 64, i * 64 + 64).map((c) => (c ? `${c.note}.${c.ins}.${c.fx}.${c.param}` : '')).join(',')).join('|');
+    const key = cells.map((_, v) => cells[v].slice(i * 64, i * 64 + 64).map((c) => (c ? `${c.note}.${c.ins}.${c.fx}.${c.param}` : '')).join(',')).join('|');
     let p = seen.get(key);
     if (p == null) {
       if (pats >= MAXPAT) break;
       p = pats++;
       seen.set(key, p);
-      for (let r = 0; r < 64; r++) for (let v = 0; v < 3; v++) {
+      for (let r = 0; r < 64; r++) for (let v = 0; v < NVOICES; v++) {
         const c = cells[v][i * 64 + r];
         song.setCell(p, r, v, c || { note: 0, ins: 0, vol: null, fx: null, param: 0 });
       }

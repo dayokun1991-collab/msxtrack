@@ -1,6 +1,6 @@
 // MIDI: play and record from a MIDI keyboard (Web MIDI), and import .mid
 // files onto the three MSX voices.
-import { NOTE_OFF, clamp } from '../mtk.js';
+import { NOTE_OFF, SCCINS, clamp } from '../mtk.js';
 import { parseMidi, midiToSong, defaultVoices, fromMidiNote } from '../midifile.js';
 import { app, $, hex, edit, jam, jamOff, loadSong, showStatus, esc } from '../core.js';
 import { enterNote } from './tracker.js';
@@ -95,13 +95,16 @@ export function openMidiImport(buf, name) {
   if (!parsed.notes.length) throw new Error('The MIDI file has no notes');
   fileName = name.replace(/\.midi?$/i, '');
   const voices = defaultVoices(parsed.groups);
-  const opts = (sel) => ['Voice A', 'Voice B', 'Voice C', '— leave out'].map((t, i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${t}</option>`).join('');
+  // voices D-H are the SCC voices (the song gets them if a track goes there)
+  const opts = (sel) => [...'ABCDEFGH'].map((l, i) => `Voice ${l}${i >= 3 ? ' (SCC)' : ''}`).concat('— leave out')
+    .map((t, i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${t}</option>`).join('');
   // a sound for each track: one of the same name (MSXTRACK's own files),
   // else the bass for low parts and a lead for the others
   const lead = findIns(/PLUCK|LEAD|SQUARE/, 1), bass = findIns(/^BASS/, 3);
   const soundFor = (g) => {
-    const named = g.name.replace(/^[ABC] /, '').toUpperCase();
-    for (let i = 1; i < 16; i++) if (named && app.song.insName(i) === named) return i;
+    const named = g.name.replace(/^[A-H] /, '').toUpperCase();
+    const bank = /^[D-H] /.test(g.name) ? SCCINS : 0;     // an SCC track: the SCC sound's number
+    for (let i = 1; i < 16; i++) if (named && app.song.insName(bank + i) === named) return i;
     return g.hi < 60 ? bass : lead;
   };
   const insOpts = (sel) => Array.from({ length: 15 }, (_, k) => k + 1)
@@ -110,7 +113,7 @@ export function openMidiImport(buf, name) {
     const nm = esc(g.name || `Track ${g.track + 1}`);
     return `<tr><td>${nm} <small>ch ${g.ch + 1}${g.drums ? ' · drums' : ''}</small></td>
       <td>${g.count}</td><td>${g.drums ? '' : `${midiName(g.lo)}–${midiName(g.hi)}`}</td>
-      <td><select data-g="${g.key}" aria-label="Voice for ${nm}">${opts(voices[g.key] ?? 3)}</select></td>
+      <td><select data-g="${g.key}" aria-label="Voice for ${nm}">${opts(voices[g.key] ?? 8)}</select></td>
       <td>${g.drums ? '<small>kick, snare, hi-hat</small>' : `<select data-s="${g.key}" aria-label="Sound for ${nm}">${insOpts(soundFor(g))}</select>`}</td></tr>`;
   }).join('')}`;
   const nt = parsed.tempos.length - 1;
@@ -122,7 +125,7 @@ export function openMidiImport(buf, name) {
 $('mi-go').addEventListener('click', (e) => {
   e.preventDefault();
   const voices = {};
-  dlg.querySelectorAll('[data-g]').forEach((s) => { if (+s.value < 3) voices[s.dataset.g] = +s.value; });
+  dlg.querySelectorAll('[data-g]').forEach((s) => { if (+s.value < 8) voices[s.dataset.g] = +s.value; });
   if (!Object.keys(voices).length) { $('mi-msg').textContent = 'Choose a voice for at least one track.'; return; }
   const sounds = {};
   dlg.querySelectorAll('[data-s]').forEach((s) => { sounds[s.dataset.s] = +s.value; });

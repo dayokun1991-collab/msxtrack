@@ -40,6 +40,15 @@ for t in small:DEMO:C-BIOS_MSX1 big:BIG:C-BIOS_MSX1 big:BIG:C-BIOS_MSX2 small:DE
   echo "$out" | grep -q "RESULT fails=0" || status=1
   node test/web/engine_equiv.mjs "$ROMDIR/$rom.mtk" "$ROMDIR/$rom.log" || status=1
 done
+# an SCC song's cartridge with an SCC cartridge in the other slot
+for machine in C-BIOS_MSX1 C-BIOS_MSX2; do
+  echo "== song cartridge with SCC voices on $machine + SCC"
+  out=$(MSXT_SYMS="$RSYMS" NAME="SCC TEST SONG" SCC=1 OUT="$ROMDIR/scc.log" FRAMES=2000 timeout 300 xvfb-run -a openmsx -machine "$machine" \
+        -carta "$ROMDIR/scc.rom" -ext scc -script test/rom.tcl 2>&1 | grep -aE "^(PASS|FAIL|RESULT)") || true
+  echo "$out"
+  echo "$out" | grep -q "RESULT fails=0" || status=1
+  node test/web/engine_equiv.mjs "$ROMDIR/scc.mtk" "$ROMDIR/scc.log" || status=1
+done
 rm -rf "$ROMDIR"
 # the web engine's sound effects against the replayer's mtk_sfx
 echo "== sound effects over the music (replayer vs web engine)"

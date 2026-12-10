@@ -3,7 +3,7 @@ import { noteName, NOTE_OFF, ROWS, clamp, PAT_AREAS } from '../mtk.js';
 import { FX, COL_HINTS, JAM_HINT } from '../hints.js';
 import {
   app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff, voiceCount, isSccVoice, insForVoice, VOICE_NAMES,
-  play, stop,
+  play, stop, isSccIns, insLabel,
 } from '../core.js';
 
 const grid = $('grid');
@@ -67,7 +67,21 @@ function renderRow(r) {
   if (el) el.innerHTML = rowHTML(r);
 }
 
+// the SCC voices play the SCC instruments and A-C the PSG ones: moving the cursor
+// to the other kind of voice selects the instrument with the same number there
+let lastCh = -1;
+function matchBank() {
+  if (app.ch === lastCh) return;       // only when the cursor goes to another voice
+  lastCh = app.ch;
+  if (!app.ins || isSccVoice(app.ch) === isSccIns(app.ins)) return;
+  app.ins = insForVoice(app.ins, app.ch);
+  if (isSccIns(app.ins)) app.wave = app.song.stepByte(app.ins, 0, 3) & 31;
+  const name = app.song.insName(app.ins);
+  showStatus(`Voice ${VOICE_NAMES[app.ch]} plays ${isSccIns(app.ins) ? 'SCC' : 'PSG'} instrument ${insLabel(app.ins)}${name ? ` (${name})` : ''}`);
+}
+
 function updateCursor(scroll = true) {
+  matchBank();
   grid.querySelectorAll('.prow.cur').forEach((e) => e.classList.remove('cur'));
   grid.querySelectorAll('.f.cur').forEach((e) => e.classList.remove('cur'));
   const row = grid.querySelector(`.prow[data-row="${app.row}"]`);
@@ -75,7 +89,17 @@ function updateCursor(scroll = true) {
     row.classList.add('cur');
     const f = row.querySelector(`.cell[data-ch="${app.ch}"] .f[data-col="${app.col}"]`);
     if (f) f.classList.add('cur');
-    if (scroll) grid.scrollTop = Math.max(0, row.offsetTop - grid.clientHeight / 2 + row.offsetHeight / 2);
+    if (scroll) {
+      // offsetTop is measured from the page, not from the grid: use the boxes
+      const top = row.getBoundingClientRect().top - grid.getBoundingClientRect().top + grid.scrollTop;
+      grid.scrollTop = Math.max(0, top - grid.clientHeight / 2 + row.offsetHeight / 2);
+      // with 8 voices the grid is wider than the window: keep the cursor in view
+      const sc = $('trk-scroll'), cell = f || row;
+      const sr = sc.getBoundingClientRect(), cr = cell.getBoundingClientRect();
+      const left = row.querySelector('.rn').getBoundingClientRect().width + 12;
+      if (cr.left < sr.left + left) sc.scrollLeft -= sr.left + left - cr.left + 8;
+      else if (cr.right > sr.right) sc.scrollLeft += cr.right - sr.right + 8;
+    }
   }
   updateHint();
 }
@@ -105,7 +129,9 @@ function updateHint() {
     const c = two ? app.song.getFx2(app.pat, app.row, app.ch) : app.song.getCell(app.pat, app.row, app.ch);
     const pre = two ? 'Effect column 2 (applied after the note and column 1): ' : '';
     if (c.fx != null) {
-      const [code, name, desc] = FX[c.fx];
+      let [code, name, desc] = FX[c.fx];
+      // on the SCC voices the noise number is the waveform number
+      if (c.fx === 8 && isSccVoice(app.ch)) { name = 'Waveform'; desc = 'waveform xx (20 or more = the instrument\'s)'; }
       h = `${pre}<b>${code} ${name}</b> — ${desc}. Here: ${hex(c.fx, 1)}${hex(c.param)}.`;
     } else h = pre + COL_HINTS[3];
   }
@@ -346,3 +372,8 @@ $('step-up').onclick = () => setStep(app.step + 1);
 
 registerView({ render, onPos, onLevels, updateHint });
 export { updateHint, grid };
+
+// with 8 voices the rows scroll sideways: keep the row numbers in view
+$('trk-scroll').addEventListener('scroll', (e) => {
+  grid.style.setProperty('--sx', e.target.scrollLeft + 'px');
+});

@@ -73,13 +73,19 @@ export const isSccVoice = (v) => v >= 3;
 export const isSccIns = (i) => i > SCCINS;
 // the instrument bank a voice plays from: an instrument id there with the same number
 export const insForVoice = (i, v) => ((i & 15) || 1) + (isSccVoice(v) ? SCCINS : 0);
+// select an instrument (an SCC one also selects its first step's waveform for the editor)
+export function selectIns(i) {
+  app.ins = i;
+  if (isSccIns(i)) app.wave = app.song.stepByte(i, 0, 3) & 31;
+}
 export const insLabel = (i) => (isSccIns(i) ? `S${hex(i - SCCINS, 1)}` : hex(i, 1));
 
 // switch the SCC voices on or off (on: the song gets starting sounds if it has none)
 export function setScc(on) {
-  if (on && !app.scc) {
-    if (sccDefaults(app.song)) songChanged();
-  }
+  if (!!on === app.scc) return;
+  // an undo step, so that Undo cannot take away the SCC sounds with the SCC still on
+  pushUndo(app.song.data.slice());
+  if (on && sccDefaults(app.song)) songChanged();
   app.scc = !!on;
   if (!on && (app.ch >= 3 || app.rollVoice >= 3)) { app.ch = 0; app.rollVoice = 0; }
   saveUI();
@@ -202,7 +208,7 @@ export function edit(fn, redraw = true) {
 }
 
 export function pushUndo(before, rackBefore = cloneRack(app.rack)) {
-  app.undo.push({ data: before, rack: rackBefore });
+  app.undo.push({ data: before, rack: rackBefore, scc: app.scc });
   if (app.undo.length > 200) app.undo.shift();
   app.redo.length = 0;
 }
@@ -210,10 +216,12 @@ export function pushUndo(before, rackBefore = cloneRack(app.rack)) {
 export function undoRedo(redo) {
   const from = redo ? app.redo : app.undo, to = redo ? app.undo : app.redo;
   if (!from.length) { showStatus(`Nothing to ${redo ? 'redo' : 'undo'}`); return; }
-  to.push({ data: app.song.data.slice(), rack: cloneRack(app.rack) });
+  to.push({ data: app.song.data.slice(), rack: cloneRack(app.rack), scc: app.scc });
   const step = from.pop();
   app.song.data.set(step.data);
   app.rack = step.rack;
+  app.scc = step.scc;
+  if (!app.scc && (app.ch >= 3 || app.rollVoice >= 3)) { app.ch = 0; app.rollVoice = 0; }
   saveUI();
   songChanged();
   renderAll();

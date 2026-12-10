@@ -35,7 +35,8 @@ export class Synth {
   // the real MSX video rates: NTSC 59.92 Hz, PAL 50.16 Hz
   setHz(hz) { this.hz = hz; this.samplesPerFrame = this.sampleRate / (hz === 50 ? 50.159 : 59.923); }
 
-  setSong(data) { this.engine.data.set(data); }
+  // a changed song: the SCC waveforms are loaded again (a redrawn wave keeps its number)
+  setSong(data) { this.engine.data.set(data); this.engine.sccWlast.fill(255); }
 
   // mixer: gain and pan per voice (0-2 PSG, 3-7 SCC)
   setMix(gain, pan) {

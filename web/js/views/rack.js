@@ -4,7 +4,7 @@
 import { noteName, MAXPAT, clamp } from '../mtk.js';
 import {
   app, $, hex, edit, registerView, renderAll, songChanged, pushUndo, insColor, jam, jamOff,
-  voiceInstruments, saveUI, showStatus, VOICE_NAMES, voiceCount, isSccVoice, isSccIns, insLabel, esc,
+  voiceInstruments, saveUI, showStatus, VOICE_NAMES, voiceCount, isSccVoice, isSccIns, insLabel, esc, selectIns,
 } from '../core.js';
 import { setIns } from './instrument.js';
 
@@ -104,7 +104,7 @@ rows.addEventListener('click', (e) => {
   else if (e.target.closest('.rk-dn, .rk-up')) retune(ch, ch.note + (e.target.closest('.rk-up') ? 1 : -1));
   else if (e.target.closest('.rk-roll')) {
     app.rollVoice = ch.voice;
-    app.ins = ch.ins;
+    selectIns(ch.ins);
     document.getElementById('tab-roll').click();
   } else if (e.target.closest('.rk-del')) {
     edit(() => { app.rack.splice(i, 1); });
@@ -212,7 +212,7 @@ export function setChannelIns(i, ins, all = false) {
     if (!needNew && !needOld) app.rack.splice(i, 1);
   });
   saveUI();
-  app.ins = ins;
+  selectIns(ins);
   const from = s.insName(old) || 'The line', to = s.insName(ins);
   if (all) showStatus(`${from} → ${to} in every pattern`);
   else {

@@ -135,6 +135,29 @@ check('MSX note 37 is MIDI 60 (middle C)', toMidiNote(37) === 60);
   const bpm2 = 60e6 / mm.tempo;
   check('export: a groove plays at its average speed (8 4 -> 6 frames a row: 150 BPM)', Math.abs(bpm2 - 59.923 * 60 / 24) < 0.5, bpm2.toFixed(1));
 }
+// an SCC song's MIDI file imports back to voices D-H, with the SCC sounds
+{
+  const { sccDefaults } = await import('../../web/js/sccdefaults.js');
+  const { SCCINS } = await import('../../web/js/mtk.js');
+  const s = Song.fromMTK(readFileSync('web/songs/new.mtk'));
+  const E = { note: 0, ins: 0, vol: null, fx: null, param: 0 };
+  for (let r = 0; r < s.patlen; r++) for (let v = 0; v < 8; v++) s.setCell(0, r, v, E);
+  sccDefaults(s);
+  s.setCell(0, 0, 0, { note: 37, ins: 1, vol: null, fx: null, param: 0 });
+  s.setCell(0, 4, 3, { note: 49, ins: SCCINS + 2, vol: null, fx: null, param: 0 });
+  s.setCell(0, 8, 7, { note: 61, ins: SCCINS + 3, vol: null, fx: null, param: 0 });
+  s.setOrder(0, 0); s.length = 1;
+  const mm = parseMidi(songToMidi(s, { hz: 60 }));
+  const voices = defaultVoices(mm.groups);
+  check('SCC tracks go back to their voices D-H', Object.values(voices).sort().join() === '0,3,7', JSON.stringify(voices));
+  const sounds = {};
+  for (const g of mm.groups) sounds[g.key] = g.name[0] === 'D' ? 2 : g.name[0] === 'H' ? 3 : 1;
+  const { song } = midiToSong(mm, { voices, sounds, drums: [], base: Song.fromMTK(readFileSync('web/songs/new.mtk')), hz: 60 });
+  const d = song.getCell(0, 4, 3), h = song.getCell(0, 8, 7);
+  check('an imported SCC track plays its SCC instrument', d.note === 49 && d.ins === SCCINS + 2 && h.note === 61 && h.ins === SCCINS + 3, JSON.stringify([d, h]));
+  check('the imported song has SCC sounds', song.usesScc() && song.insName(SCCINS + 2) !== '', song.insName(SCCINS + 2));
+}
+
 let threw = false;
 try { parseMidi(new Uint8Array([1, 2, 3])); } catch { threw = true; }
 check('not a MIDI file: a clear error', threw);

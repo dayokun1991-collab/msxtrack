@@ -182,6 +182,9 @@ body.dragging-ins, body.dragging-ins * { cursor: grabbing !important; }
 .prow.cur { background: var(--row-cur); }
 .prow.play { background: var(--row-play); }
 .prow .rn { color: var(--muted); }
+.scc-on .prow .rn { position: relative; z-index: 1; transform: translateX(var(--sx, 0)); background: inherit; margin-left: -6px; padding-left: 6px; box-shadow: 4px 0 4px -2px rgba(0,0,0,.5); }
+.scc-on .prow { background: #23282d; }
+.scc-on .prow.beat { background: var(--beat); } .scc-on .prow.cur { background: var(--row-cur); } .scc-on .prow.play { background: var(--row-play); }
 .cell { display: flex; gap: .6ch; }
 .f.n { color: var(--note); } .f.i { color: var(--ins); } .f.v { color: var(--vol); } .f.x { color: var(--fx); } .f.x2 { color: var(--fx); filter: hue-rotate(40deg); } .f.e { color: var(--empty); }
 .f.cur { outline: 2px solid var(--cursor); outline-offset: -1px; background: rgba(255, 156, 40, .25); }

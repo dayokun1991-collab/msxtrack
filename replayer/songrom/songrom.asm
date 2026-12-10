@@ -19,8 +19,10 @@ CSRSW   equ 0FCA9h
 EXPTBL  equ 0FCC1h
 H_TIMI  equ 0FD9Fh
 
-MTK_RAM equ 0E000h              ; MTK_RAMSIZE (about 700) bytes for the replayer
-LASTPOS equ MTK_RAM+MTK_RAMSIZE ; 2 bytes: position and row shown
+LASTPOS equ 0E000h              ; 2 bytes: position and row shown
+MTK_RAM equ 0E002h              ; MTK_RAMSIZE (about 700) bytes for the replayer
+; (LASTPOS comes first: pasmo keeps the pass-1 value of an equ that refers
+; forward, so MTK_RAM+MTK_RAMSIZE used before the replayer is wrong)
 
         org 4000h
         db "AB"
@@ -209,5 +211,6 @@ bad_text:
         db 13,10," Not a MSXTRACK song",0
 
         include "../mtkplay.asm"
+
 
 song:                           ; the .MTK file goes here
