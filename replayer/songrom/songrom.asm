@@ -20,7 +20,8 @@ EXPTBL  equ 0FCC1h
 H_TIMI  equ 0FD9Fh
 
 LASTPOS equ 0E000h              ; 2 bytes: position and row shown
-MTK_RAM equ 0E002h              ; MTK_RAMSIZE (about 700) bytes for the replayer
+NVOICE  equ 0E002h              ; voices with a level bar: 3, or 8 with SCC voices
+MTK_RAM equ 0E003h              ; MTK_RAMSIZE (about 700) bytes for the replayer
 ; (LASTPOS comes first: pasmo keeps the pass-1 value of an equ that refers
 ; forward, so MTK_RAM+MTK_RAMSIZE used before the replayer is wrong)
 
@@ -83,6 +84,24 @@ name_end:
         call mtk_start
         ld a,0FFh
         ld (LASTPOS),a
+        ; a song with SCC voices: bars for D-H too, or a note that they are silent
+        ld a,3
+        ld hl,(mtk_SCC_PATS)
+        ld b,a
+        ld a,h
+        or l
+        ld a,b
+        jr z,set_nv
+        ld a,(mtk_SCC_SLOT)
+        inc a
+        ld a,8
+        jr nz,set_nv
+        ld hl,0211h             ; column 2, row 17
+        call POSIT
+        ld hl,noscc_text
+        call print
+        ld a,3
+set_nv: ld (NVOICE),a
         di
         ld a,0C3h
         ld (H_TIMI),a
@@ -133,7 +152,7 @@ show:   ld hl,0206h
 bars:   push bc
         ld a,b
         add a,8
-        ld l,a                  ; rows 8, 9, 10
+        ld l,a                  ; rows 8-10 (A-C), 11-15 (D-H)
         ld h,2
         call POSIT
         pop bc
@@ -143,6 +162,9 @@ bars:   push bc
         call CHPUT
         ld a,' '
         call CHPUT
+        ld a,b
+        sub 3
+        jr nc,bar_scc
         ld hl,mtk_PSGREG+8
         ld e,b
         ld d,0
@@ -151,6 +173,23 @@ bars:   push bc
         bit 4,a                 ; the hardware envelope: show it full
         jr z,bar_vol
         ld a,15
+        jr bar_vol
+bar_scc:                        ; SCC voice A-3: its volume if it is enabled
+        ld e,a
+        ld d,0
+        ld hl,mtk_SCC_REGS+10
+        add hl,de
+        ld c,(hl)
+        ld a,(mtk_SCC_REGS+15)
+        inc e
+bar_bit:
+        dec e
+        jr z,bar_en
+        rrca
+        jr bar_bit
+bar_en: and 1
+        jr z,bar_vol
+        ld a,c
 bar_vol:
         and 15
         ld c,a
@@ -174,8 +213,8 @@ bar_next:
         djnz bar_ch
         pop bc
         inc b
-        ld a,b
-        cp 3
+        ld a,(NVOICE)
+        cp b
         jr nz,bars
         ret
 
@@ -207,6 +246,8 @@ pos_text:
         db "Position ",0
 row_text:
         db "   Row ",0
+noscc_text:
+        db "No SCC found: voices D-H are silent",0
 bad_text:
         db 13,10," Not a MSXTRACK song",0
 

@@ -358,6 +358,7 @@ let statusTimer = 0;
 export function showStatus(text) {
   const el = $('status');
   el.textContent = text;
+  el.title = text;                     // all of it, when the bar is too narrow
   el.classList.add('show');
   clearTimeout(statusTimer);
   statusTimer = setTimeout(() => el.classList.remove('show'), 2600);

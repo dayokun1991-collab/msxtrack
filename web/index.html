@@ -56,6 +56,7 @@
     <button id="btn-midi" class="vbtn" aria-pressed="false" title="Play and record with a MIDI keyboard">MIDI</button>
     <button id="btn-help" title="Keys and effects" aria-label="Help">?</button>
   </nav>
+  <div class="status" id="status" role="status"></div>
 </header>
 
 <main class="daw">
@@ -218,7 +219,7 @@
           <label class="field">Shape <select id="wave-preset"><option value="">Load a shape…</option></select></label>
           <button id="wave-hear" class="play" title="Hear this instrument">▶</button>
         </div>
-        <canvas id="wave-canvas" width="512" height="128" title="Draw the waveform: 32 steps, -128 to 127" aria-label="Waveform editor"></canvas>
+        <canvas id="wave-canvas" width="512" height="128" tabindex="0" role="slider" aria-valuemin="-128" aria-valuemax="127" title="Draw the waveform: 32 steps, -128 to 127. Keys: ← → choose a step, ↑ ↓ change it (Shift: by 16), Home/End: top/bottom" aria-label="Waveform editor"></canvas>
         <p class="note">Draw to change the waveform: every SCC instrument that uses it changes too. Voice H plays voice G's waveform (one chip limit).</p>
       </div>
       </div>
@@ -270,7 +271,6 @@
   <div class="wbody mx-strips" id="mx-strips"></div>
 </section>
 
-<div class="status" id="status" role="status"></div>
 
 <dialog id="dlg-export">
   <form method="dialog">
@@ -301,7 +301,7 @@
 
 <section class="sfx-panel" id="sfx-panel" hidden aria-labelledby="sfx-h" tabindex="-1">
   <div class="sfx-head"><h2 id="sfx-h">Sound effect tester</h2><button id="sfx-close" aria-label="Close the sound effect tester">✕</button></div>
-  <p class="note">Fires instruments as sound effects over the music, exactly as the game replayer's <code>mtk_sfx</code> does: the effect takes over its voice until its last step (a looping instrument plays until you stop it). Play the song to hear them together. Keys <b>1</b>–<b>8</b> fire the pads while this window has the focus.</p>
+  <p class="note">Fires instruments as sound effects over the music, exactly as the game replayer's <code>mtk_sfx</code> does: the effect takes over its voice until its last step (a looping instrument plays until you stop it). Play the song to hear them together. Keys <b>1</b>–<b>8</b> fire the pads while this window has the focus.<br>Effects use the PSG instruments and voices A–C only: the replayer's sound effects play on the MSX sound chip, so a game can use them with or without an SCC cartridge.</p>
   <div class="sfx-pads" id="sfx-pads"></div>
   <div class="sfx-foot">
     <button id="sfx-play" title="Play or stop the song (Space)">▶ Music</button>

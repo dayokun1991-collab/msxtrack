@@ -311,7 +311,8 @@ https://dayokun1991-collab.github.io/msxtrack/app/
   effect takes over its voice until its last step, and a looping one plays
   until **Stop effect**. It shows the `ld a,… : call mtk_sfx` line to copy
   into your game. Sample drums do not play as effects (only their tone
-  steps do), as in the replayer. `test/replayer/sfx_equiv.mjs` checks the web engine's effects
+  steps do), as in the replayer. Effects use the PSG instruments and voices
+  A–C, so they work with or without an SCC. `test/replayer/sfx_equiv.mjs` checks the web engine's effects
   against the Z80 replayer in openMSX, register by register.
 * **Also:** the tracker with the cartridge's keys and effects (RETURN plays
   from the position, SHIFT+RETURN from the cursor row; Tab past the last
@@ -350,7 +351,9 @@ https://dayokun1991-collab.github.io/msxtrack/app/
 * **MSX cartridge export (.ROM):** Export → *MSX cartridge* makes a 16KB
   or 32KB cartridge image that plays the song on any MSX (MSX1 and up) or
   in an emulator such as openMSX or WebMSX. It shows the song's name, the
-  position and a level bar per voice; SPACE stops and starts it. Only the
+  position and a level bar per voice (D–H too for a song with SCC voices;
+  with no SCC cartridge it says that D–H are silent); SPACE stops and
+  starts it. Only the
   patterns the playlist plays are stored, so a song can use up to 36
   different patterns. The player is `replayer/songrom/songrom.asm` (built
   into `web/rom/songrom.bin`); the tests play exported cartridges in openMSX

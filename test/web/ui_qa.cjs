@@ -285,6 +285,39 @@ function midi(name) {
   });
   check('a too loud render is made quieter in the WAV, not clipped', peak < 32767 && peak > 30000, peak);
 
+  // ---- the waveform and the volume bars from the keyboard ----
+  await page.check('#song-scc');
+  await page.locator('#ins-bank [data-bank="16"]').click();
+  await page.locator('#ins-list button[data-i="17"]').click();
+  const w0 = await ev(() => window.msxtrack.app.song.getWave(window.msxtrack.app.wave));
+  await page.focus('#wave-canvas');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Shift+ArrowUp');
+  const w1 = await ev(() => window.msxtrack.app.song.getWave(window.msxtrack.app.wave));
+  check('the waveform can be changed with the keys', w1[1] === Math.min(127, w0[1] + 16) && w1[0] === w0[0], `${w0[1]} -> ${w1[1]}`);
+  await page.keyboard.press('Control+z');
+  check('... and undone', (await ev(() => window.msxtrack.app.song.getWave(window.msxtrack.app.wave)))[1] === w0[1]);
+  await page.focus('#steps .bar[data-step="0"]');
+  const v0 = await ev(() => window.msxtrack.app.song.stepByte(17, 1, 0) & 15);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press(v0 < 15 ? 'ArrowUp' : 'ArrowDown');
+  const v1 = await ev(() => window.msxtrack.app.song.stepByte(17, 1, 0) & 15);
+  check('a volume bar can be changed with the keys', v1 === (v0 < 15 ? v0 + 1 : v0 - 1) && (await ev(() => document.activeElement.dataset.step)) === '1', `${v0} -> ${v1}`);
+  const barTabs = await ev(() => [...document.querySelectorAll('#steps .bar')].filter((b) => b.tabIndex === 0).length);
+  check('the volume bars are one Tab stop', barTabs === 1, barTabs);
+
+  // ---- the status line does not cover the editor; Channel settings is near the top at 1000 px ----
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.click('#tab-tracker');
+  await ev(() => window.scrollTo(0, 0));
+  const lay = await ev(() => {
+    const st = document.getElementById('status').getBoundingClientRect(), g = document.getElementById('grid').getBoundingClientRect();
+    return { over: st.bottom > g.top && st.top < g.bottom, instr: document.querySelector('.instr').getBoundingClientRect().top, page: document.documentElement.scrollHeight };
+  });
+  check('the status line does not cover the tracker', !lay.over, JSON.stringify(lay));
+  check('at 1000 px Channel settings starts right under the editor', lay.instr < 1000 && lay.page < 1800, JSON.stringify(lay));
+  await page.setViewportSize({ width: 1600, height: 1000 });
+
   check('no page errors', errors.length === 0, errors.join(' | '));
   await browser.close();
   console.log(`RESULT fails=${fails}`);

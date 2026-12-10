@@ -104,7 +104,49 @@ function drawWave() {
     const y = H / 2 - (x / 128) * (H / 2);
     g.fillRect(k * bw + 1, Math.min(y, H / 2), bw - 2, Math.max(2, Math.abs(y - H / 2)));
   });
+  // the step the keys change, while the canvas has the focus
+  if (document.activeElement === cv) {
+    g.strokeStyle = '#ff9c28'; g.lineWidth = 2;
+    g.strokeRect(waveCur * bw + 1, 1, bw - 2, H - 2);
+    g.lineWidth = 1;
+  }
+  cv.setAttribute('aria-valuenow', v[waveCur]);
+  cv.setAttribute('aria-valuetext', `step ${waveCur + 1} of 32: ${v[waveCur]}`);
 }
+
+// the waveform from the keyboard: ← → choose a step, ↑ ↓ change it
+let waveCur = 0;
+$('wave-canvas').addEventListener('focus', () => drawWave());
+$('wave-canvas').addEventListener('blur', () => drawWave());
+$('wave-canvas').addEventListener('keydown', (e) => {
+  const w = app.song.getWave(app.wave), big = e.shiftKey ? 16 : 1;
+  let v = w[waveCur];
+  switch (e.key) {
+    case 'ArrowLeft': case 'ArrowRight':      // another step: nothing changes
+      waveCur = (waveCur + (e.key === 'ArrowLeft' ? 31 : 1)) % 32;
+      e.preventDefault(); e.stopPropagation();
+      drawWave();
+      return;
+    case 'ArrowUp': v += big; break;
+    case 'ArrowDown': v -= big; break;
+    case 'PageUp': v += 32; break;
+    case 'PageDown': v -= 32; break;
+    case 'Home': v = 127; break;
+    case 'End': v = -128; break;
+    default: return;
+  }
+  e.preventDefault();
+  e.stopPropagation();
+  v = clamp(v, -128, 127);
+  if (v !== w[waveCur]) {
+    const before = app.song.data.slice();
+    w[waveCur] = v;
+    app.song.setWave(app.wave, w);
+    pushUndo(before);
+    songChanged();
+  }
+  drawWave();
+});
 
 $('wave-num').addEventListener('change', (e) => { app.wave = +e.target.value; drawWave(); });
 $('wave-preset').addEventListener('change', (e) => {
@@ -222,6 +264,7 @@ function setSample(values, label) {
   if (label) showStatus(`Sample ${k}: ${label}`);
 }
 
+let barCur = 0;                        // the volume bar that Tab reaches
 function renderSteps() {
   const s = app.song, i = app.ins, len = s.insByte(i, I_LEN), loop = s.insByte(i, I_LOOP);
   let h = '<span class="lab"></span>';
@@ -229,7 +272,7 @@ function renderSteps() {
   h += '<span class="lab">VOL</span>';
   for (let k = 0; k < STEPS; k++) {
     const v = s.stepByte(i, k, 0) & 15;
-    h += `<div class="bar${k >= len ? ' off' : ''}" data-step="${k}" title="Volume ${v}"><i style="height:${(v / 15) * 100}%"></i><span>${hex(v, 1)}</span></div>`;
+    h += `<div class="bar${k >= len ? ' off' : ''}" data-step="${k}" title="Volume ${v} (keys: ↑ ↓, ← → for the next step)" role="slider" aria-label="VOL step ${k}" aria-valuemin="0" aria-valuemax="15" aria-valuenow="${v}" tabindex="${k === barCur ? 0 : -1}"><i style="height:${(v / 15) * 100}%"></i><span>${hex(v, 1)}</span></div>`;
   }
   const scc = isSccIns(i);
   for (const r0 of STEP_ROWS) {
@@ -379,8 +422,38 @@ function barSet(e) {
   bar.querySelector('i').style.height = `${(v / 15) * 100}%`;
   bar.querySelector('span').textContent = hex(v, 1);
   bar.title = `Volume ${v}`;
+  bar.setAttribute('aria-valuenow', v);
   songChanged();
 }
+
+// volume bars from the keyboard: ↑ ↓ change the volume, ← → go to the next bar
+steps.addEventListener('keydown', (e) => {
+  const bar = e.target.closest?.('.bar');
+  if (!bar) return;
+  const k = +bar.dataset.step, old = app.song.stepByte(app.ins, k, 0) & 15;
+  let v = old;
+  if (e.key === 'ArrowUp') v++;
+  else if (e.key === 'ArrowDown') v--;
+  else if (e.key === 'PageUp' || e.key === 'Home') v = 15;
+  else if (e.key === 'PageDown' || e.key === 'End') v = 0;
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault(); e.stopPropagation();
+    const next = steps.querySelector(`.bar[data-step="${clamp(k + (e.key === 'ArrowLeft' ? -1 : 1), 0, STEPS - 1)}"]`);
+    bar.tabIndex = -1; next.tabIndex = 0; barCur = +next.dataset.step; next.focus();
+    return;
+  } else return;
+  e.preventDefault(); e.stopPropagation();
+  v = clamp(v, 0, 15);
+  if (v === old) return;
+  const before = app.song.data.slice();
+  app.song.setStepByte(app.ins, k, 0, (app.song.stepByte(app.ins, k, 0) & 0xf0) | v);
+  bar.querySelector('i').style.height = `${(v / 15) * 100}%`;
+  bar.querySelector('span').textContent = hex(v, 1);
+  bar.title = `Volume ${v} (keys: ↑ ↓, ← → for the next step)`;
+  bar.setAttribute('aria-valuenow', v);
+  pushUndo(before);
+  songChanged();
+});
 steps.addEventListener('pointerdown', (e) => {
   if (!e.target.closest('.bar')) return;
   e.preventDefault();

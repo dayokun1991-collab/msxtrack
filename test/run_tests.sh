@@ -49,6 +49,13 @@ for machine in C-BIOS_MSX1 C-BIOS_MSX2; do
   echo "$out" | grep -q "RESULT fails=0" || status=1
   node test/web/engine_equiv.mjs "$ROMDIR/scc.mtk" "$ROMDIR/scc.log" || status=1
 done
+# the same cartridge without an SCC: the PSG voices play, the screen says D-H are silent
+echo "== song cartridge with SCC voices on C-BIOS_MSX1, no SCC"
+out=$(MSXT_SYMS="$RSYMS" NAME="SCC TEST SONG" NOSCC=1 OUT="$ROMDIR/noscc.log" FRAMES=600 timeout 300 xvfb-run -a openmsx -machine C-BIOS_MSX1 \
+      -carta "$ROMDIR/scc.rom" -script test/rom.tcl 2>&1 | grep -aE "^(PASS|FAIL|RESULT)") || true
+echo "$out"
+echo "$out" | grep -q "RESULT fails=0" || status=1
+node test/web/engine_equiv.mjs "$ROMDIR/scc.mtk" "$ROMDIR/noscc.log" || status=1
 rm -rf "$ROMDIR"
 # the web engine's sound effects against the replayer's mtk_sfx
 echo "== sound effects over the music (replayer vs web engine)"

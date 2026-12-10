@@ -26,6 +26,13 @@ at 6 {
   check "music audible" {[vol] > 0}
   check "position shown" {[string match "*Position*Row*" [row 5]]}
   check "level bars shown" {[string match "*A *" [row 7]] && [string match "*C *" [row 9]]}
+  # a song with SCC voices: bars for D-H with an SCC, else a note that they are silent
+  if {[info exists ::env(SCC)]} {
+    check "level bars for the SCC voices D-H" {[string match "*D *" [row 10]] && [string match "*H *" [row 14]] && [string first "No SCC" [screen_text]] < 0}
+  }
+  if {[info exists ::env(NOSCC)]} {
+    check "without an SCC the screen says D-H are silent" {[string match "*No SCC found*" [row 16]] && ![string match "*D *" [row 10]]}
+  }
 }
 proc wait_log {} {
   if {$::n >= $::env(FRAMES)} {
