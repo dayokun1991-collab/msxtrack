@@ -282,7 +282,16 @@ $('ins-name').addEventListener('blur', () => {
   if (nameBefore && nameBefore.some((b, i) => b !== app.song.data[i])) pushUndo(nameBefore);
   nameBefore = null;
 });
-$('ins-len').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_LEN, clamp(+e.target.value, 1, 16)); }));
+// more steps: the new ones start as a copy of the last one (so they sound),
+// unless they still hold something from before
+$('ins-len').addEventListener('change', (e) => insEdit(() => {
+  const s = app.song, i = app.ins, old = s.insByte(i, I_LEN), len = clamp(+e.target.value, 1, 16);
+  s.setInsByte(i, I_LEN, len);
+  for (let k = old; k < len; k++) {
+    if ([0, 1, 2, 3, 4].some((f) => s.stepByte(i, k, f))) continue;
+    for (let f = 0; f < 5; f++) s.setStepByte(i, k, f, s.stepByte(i, old - 1, f));
+  }
+}));
 $('ins-speed').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_SPEED, clamp(+e.target.value, 1, 63)); }));
 $('ins-loop').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_LOOP, +e.target.value); }));
 $('ins-shape').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_SHAPE, (app.song.insByte(app.ins, I_SHAPE) & 0xf0) | +e.target.value); }));
@@ -333,7 +342,11 @@ steps.addEventListener('change', (e) => {
   const key = +t.dataset.key, r = STEP_ROWS.find((x) => x.key === key);
   const v = parseInt(t.value, 10);
   if (Number.isNaN(v)) { renderSteps(); return; }
-  insEdit(() => { app.song.setStepByte(app.ins, +t.dataset.step, key, clamp(v, r.min, r.max)); });
+  // the box is updated where it is (a redraw now would replace the box and
+  // lose the focus that Tab or Enter is moving)
+  const kept = clamp(v, r.min, r.max);
+  t.value = kept;
+  insEdit(() => { app.song.setStepByte(app.ins, +t.dataset.step, key, kept); }, false);
 });
 steps.addEventListener('wheel', (e) => {
   const t = e.target;
@@ -347,10 +360,11 @@ steps.addEventListener('wheel', (e) => {
 steps.addEventListener('click', (e) => {
   const b = e.target.closest('.tg');
   if (!b) return;
-  insEdit(() => {
-    const k = +b.dataset.step;
-    app.song.setStepByte(app.ins, k, 4, app.song.stepByte(app.ins, k, 4) ^ +b.dataset.bit);
-  });
+  const k = +b.dataset.step, f = FLAGS.find((x) => x.bit === +b.dataset.bit);
+  insEdit(() => { app.song.setStepByte(app.ins, k, 4, app.song.stepByte(app.ins, k, 4) ^ f.bit); }, false);
+  const on = !!(app.song.stepByte(app.ins, k, 4) & f.bit);   // the button keeps the focus
+  b.setAttribute('aria-pressed', on);
+  b.textContent = on ? f.label : '·';
 });
 
 // volume bars: drag up and down, across several steps (one undo step)
@@ -376,7 +390,7 @@ steps.addEventListener('pointerdown', (e) => {
   const up = () => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
-    pushUndo(before);
+    if (before.some((x, i) => x !== app.song.data[i])) pushUndo(before);
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);

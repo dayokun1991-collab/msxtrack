@@ -50,7 +50,7 @@ export function toWav({ left, right }, sr = EXPORT_RATE) {
   v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
   v.setUint32(24, sr, true); v.setUint32(28, sr * 2 * ch, true); v.setUint16(32, 2 * ch, true); v.setUint16(34, 16, true);
   str(36, 'data'); v.setUint32(40, bytes, true);
-  const out = new Int16Array(buf, 44), l = toPcm16(left), r = right ? toPcm16(right) : null;
+  const g = headroom(left, right), out = new Int16Array(buf, 44), l = toPcm16(left, g), r = right ? toPcm16(right, g) : null;
   if (!r) out.set(l);
   else for (let i = 0; i < n; i++) { out[i * 2] = l[i]; out[i * 2 + 1] = r[i]; }
   return new Blob([buf], { type: 'audio/wav' });
@@ -59,7 +59,7 @@ export function toWav({ left, right }, sr = EXPORT_RATE) {
 export async function toMp3({ left, right }, { kbps = 192, sr = EXPORT_RATE, onProgress } = {}) {
   const lame = await loadLame();
   const enc = new lame.Mp3Encoder(right ? 2 : 1, sr, kbps);
-  const pcm = toPcm16(left), pcmR = right ? toPcm16(right) : null;
+  const g = headroom(left, right), pcm = toPcm16(left, g), pcmR = right ? toPcm16(right, g) : null;
   const out = [];
   const block = 1152 * 20;
   for (let i = 0; i < pcm.length; i += block) {
@@ -72,9 +72,17 @@ export async function toMp3({ left, right }, { kbps = 192, sr = EXPORT_RATE, onP
   return new Blob(out, { type: 'audio/mpeg' });
 }
 
-function toPcm16(samples) {
+// 8 voices at full volume can add up to more than full scale: then the whole
+// render is made quieter (the same amount for both channels), not clipped
+function headroom(left, right) {
+  let peak = 0;
+  for (const ch of right ? [left, right] : [left]) for (let i = 0; i < ch.length; i++) { const a = Math.abs(ch[i]); if (a > peak) peak = a; }
+  return peak > 0.99 ? 0.99 / peak : 1;
+}
+
+function toPcm16(samples, gain = 1) {
   const pcm = new Int16Array(samples.length);
-  for (let i = 0; i < samples.length; i++) pcm[i] = Math.max(-32767, Math.min(32767, Math.round(samples[i] * 32767)));
+  for (let i = 0; i < samples.length; i++) pcm[i] = Math.max(-32767, Math.min(32767, Math.round(samples[i] * gain * 32767)));
   return pcm;
 }
 

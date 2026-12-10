@@ -376,7 +376,7 @@ gridCv.addEventListener('pointerdown', (e) => {
     mode = h.edge ? 'resize' : 'move';
     if (mode === 'move' && sel.has(n0.row) && sel.size > 1) group = selected();
     else select([n0.row]);
-    if (n0.ins) app.ins = n0.ins;
+    if (n0.ins && n0.ins !== app.ins) selectIns(n0.ins);   // (also its waveform in the editor)
     jam(n0.note, v, 10, n0.ins || app.ins);
   } else {
     mode = 'draw';

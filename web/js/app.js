@@ -233,7 +233,7 @@ function download(blob, name) {
 }
 
 function saveMTK() {
-  download(new Blob([app.song.toMTK({ sounds: true })], { type: 'application/octet-stream' }), `${fileBase()}.mtk`);
+  download(new Blob([app.song.toMTK({ sounds: app.scc })], { type: 'application/octet-stream' }), `${fileBase()}.mtk`);
   app.saved = true;
   saveNow();
   showStatus('Saved as .MTK – it also loads on a real MSX');

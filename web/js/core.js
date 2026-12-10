@@ -323,7 +323,7 @@ export function autosave() {
 export function saveNow() {
   clearTimeout(saveTimer);
   try {
-    const b = app.song.toMTK({ sounds: true });
+    const b = app.song.toMTK({ sounds: app.scc });   // SCC switched off: its unused sounds go
     let s = '';
     for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
     localStorage.setItem(STORE_KEY, JSON.stringify({ mtk: btoa(s), saved: app.saved }));

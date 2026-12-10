@@ -232,6 +232,59 @@ function midi(name) {
   const kept = await ev(() => ({ scc: window.msxtrack.app.scc, name: window.msxtrack.app.song.insName(17), w: window.msxtrack.app.song.data[window.msxtrack.app.song.waveOffset(5)] }));
   check('SCC sounds with no SCC notes yet are kept on reload', kept.scc && kept.name === 'MYLEAD' && kept.w === 100, JSON.stringify(kept));
 
+  // ---- typing in a step box, then Tab: the focus goes to the next box ----
+  await page.locator('#ins-bank [data-bank="0"]').click();
+  await page.locator('#ins-list button[data-i="2"]').click();
+  await page.click('#steps input[aria-label="ARP step 0"]');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('5');
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(100);
+  const fAfter = await ev(() => document.activeElement.getAttribute('aria-label'));
+  check('typing in a step box and Tab moves to the next box', fAfter === 'ARP step 1', fAfter);
+  check('... and the value was kept', (await ev(() => window.msxtrack.app.song.stepByte(2, 0, 1))) === 5, await ev(() => [window.msxtrack.app.ins, window.msxtrack.app.song.stepByte(2, 0, 1), document.querySelector('#steps input[aria-label="ARP step 0"]').value].join()));
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('3');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(100);
+  check('Enter in a step box keeps the focus there', (await ev(() => document.activeElement.getAttribute('aria-label'))) === 'ARP step 1');
+  const tg = page.locator('#steps .tg[data-step="0"][data-bit="1"]');
+  await tg.focus();
+  await page.keyboard.press('Space');
+  check('a flag toggled with Space keeps the focus', (await ev(() => document.activeElement.classList.contains('tg'))));
+  await page.keyboard.press('Space');
+
+  // ---- more steps: the new ones copy the last step ----
+  await ev(() => { const s = window.msxtrack.app.song; for (let k = 1; k < 16; k++) for (let f = 0; f < 5; f++) s.setStepByte(2, k, f, 0); s.setInsByte(2, 0, 1); s.setStepByte(2, 0, 0, 13); s.setStepByte(2, 0, 4, 1); });
+  await page.click('#tab-tracker'); await page.locator('#ins-list button[data-i="1"]').click(); await page.locator('#ins-list button[data-i="2"]').click();
+  await page.fill('#ins-len', '3');
+  await page.press('#ins-len', 'Enter');
+  const st = await ev(() => { const s = window.msxtrack.app.song; return [1, 2].map((k) => [s.stepByte(2, k, 0), s.stepByte(2, k, 4)]); });
+  check('steps added with Steps copy the last step (volume and T on)', st.every(([v, f]) => v === 13 && (f & 1)), JSON.stringify(st));
+
+  // ---- a volume bar click that changes nothing makes no undo step ----
+  const u1 = await ev(() => window.msxtrack.app.undo.length);
+  const bar = page.locator('#steps .bar[data-step="0"]'), bb = await bar.boundingBox();
+  await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height * (1 - 13 / 15));
+  check('a volume bar click that changes nothing makes no undo step', (await ev(() => window.msxtrack.app.undo.length)) === u1);
+
+  // ---- a song saved with the SCC switched off opens with it off ----
+  await page.click('#btn-new');
+  await page.waitForTimeout(200);
+  await page.check('#song-scc'); await page.uncheck('#song-scc');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const saved = require('fs').readFileSync(await dl.path());
+  check('a song saved with the SCC off has no SCC sounds in it', !saved.includes(Buffer.from('SCCI')), saved.length);
+
+  // ---- WAV export is not clipped ----
+  const peak = await ev(async () => {
+    const { toWav } = await import('./js/export.js');
+    const n = 4410, l = new Float32Array(n).map((_, i) => 1.6 * Math.sin(i / 7)), r = l.slice();
+    const b = new Int16Array(await toWav({ left: l, right: r }).arrayBuffer(), 44);
+    let m = 0; for (const x of b) m = Math.max(m, Math.abs(x)); return m;
+  });
+  check('a too loud render is made quieter in the WAV, not clipped', peak < 32767 && peak > 30000, peak);
+
   check('no page errors', errors.length === 0, errors.join(' | '));
   await browser.close();
   console.log(`RESULT fails=${fails}`);
