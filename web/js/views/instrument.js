@@ -1,5 +1,5 @@
 // Channel settings: the instrument / sound-effect editor.
-import { NSMP, SMPMAX, STEPS, NWAVES, SCCINS, clamp, I_LEN, I_LOOP, I_SPEED, I_SHAPE, I_EMODE, I_EPERL, I_EPERH, I_NEXT, INSSZ } from '../mtk.js';
+import { NSMP, SMPMAX, STEPS, NWAVES, SCCINS, clamp, I_LEN, I_LOOP, I_SPEED, I_SHAPE, I_EMODE, I_EPERL, I_EPERH, I_NEXT, INSSZ, I_STEPS, STEPSZ } from '../mtk.js';
 import { SHAPES } from '../hints.js';
 import {
   app, $, hex, edit, registerView, renderAll, emit, songChanged, pushUndo, showStatus, setVal, jam, jamOff, insColor, saveUI,
@@ -116,7 +116,7 @@ $('wave-preset').addEventListener('change', (e) => {
 });
 $('wave-hear').addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  jam(app.octave * 12 + 1, 3);
+  jam((app.octave - 1) * 12 + 1, 3);     // the same pitch as ▶ Test
   const up = () => { jamOff(3); window.removeEventListener('pointerup', up); };
   window.addEventListener('pointerup', up);
 });
@@ -396,8 +396,15 @@ $('ins-copy').onclick = () => {
 };
 $('ins-paste').onclick = () => {
   if (!app.clipIns) { showStatus('Copy an instrument first'); return; }
-  edit(() => { app.song.data.set(app.clipIns, app.song.insOffset(app.ins)); });
-  showStatus('Pasted');
+  // the SCC voices have no noise or hardware envelope: drop those flags (the
+  // SCC editor does not show them, and E would make the voice silent)
+  const scc = isSccIns(app.ins);
+  edit(() => {
+    const o = app.song.insOffset(app.ins);
+    app.song.data.set(app.clipIns, o);
+    if (scc) for (let k = 0; k < STEPS; k++) app.song.data[o + I_STEPS + k * STEPSZ + 4] &= ~6;
+  });
+  showStatus(scc ? 'Pasted (the noise and envelope flags are left out on the SCC)' : 'Pasted');
 };
 
 registerView({ render, onLevels });

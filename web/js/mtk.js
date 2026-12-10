@@ -226,9 +226,11 @@ export class Song {
   setStepByte(i, step, field, v) { this.data[this.insOffset(i) + I_STEPS + step * STEPSZ + field] = v & 255; }
 
   // ---- files ----
-  toMTK() {
+  // sounds: also keep SCC instruments and waveforms that no note plays yet
+  // (for saving; a cartridge only needs what is played)
+  toMTK({ sounds = false } = {}) {
     const n = this.usedPatterns();
-    const ext = this.extChunks(n);
+    const ext = this.extChunks(n, sounds);
     const extLen = ext.length ? 4 + 8 + ext.reduce((a, c) => a + 8 + c.data.length, 0) : 0;
     const out = new Uint8Array(8 + SONGBLK + n * PATSIZE + extLen);
     out.set(MAGIC, 0);
@@ -251,15 +253,16 @@ export class Song {
   }
 
   // the extension chunks this song needs (none for a plain song)
-  extChunks(n = this.usedPatterns()) {
+  extChunks(n = this.usedPatterns(), sounds = false) {
     const d = this.data, any = (a, b) => d.subarray(a, b).some((x) => x);
     const out = [];
     if (any(FX2BASE, FX2BASE + n * FX2SIZE)) out.push({ id: 'FX2 ', data: d.slice(FX2BASE, FX2BASE + n * FX2SIZE) });
-    if (any(SCCPBASE, SCCPBASE + n * SCCPSIZE)) {
+    const pats = any(SCCPBASE, SCCPBASE + n * SCCPSIZE);
+    if (pats || (sounds && this.hasSccSounds())) {
       out.push({ id: 'SCCI', data: d.slice(SCCIBASE, SCCIBASE + NINS * INSSZ) });
       out.push({ id: 'SCCW', data: d.slice(SCCWBASE, SCCWBASE + NWAVES * WAVESZ) });
-      out.push({ id: 'SCCP', data: d.slice(SCCPBASE, SCCPBASE + n * SCCPSIZE) });
     }
+    if (pats) out.push({ id: 'SCCP', data: d.slice(SCCPBASE, SCCPBASE + n * SCCPSIZE) });
     // samples: count, then per sample its length (2 bytes) and 4-bit data, 2 per byte
     let last = 0;
     for (let k = 1; k < NSMP; k++) if (this.sampleLength(k)) last = k;
@@ -294,6 +297,8 @@ export class Song {
   waveOffset(w) { return SCCWBASE + w * WAVESZ; }
   getWave(w) { return Array.from(this.data.subarray(this.waveOffset(w), this.waveOffset(w) + WAVESZ), (b) => (b << 24) >> 24); }
   setWave(w, vals) { vals.slice(0, WAVESZ).forEach((v, i) => { this.data[this.waveOffset(w) + i] = clamp(v, -128, 127) & 255; }); }
+  // SCC instruments or waveforms that are not empty
+  hasSccSounds() { return this.data.subarray(SCCIBASE, SCCWBASE + NWAVES * WAVESZ).some((x) => x); }
   usesScc() { return this.data.subarray(SCCPBASE, SCCIBASE).some((x) => x); }
 
   static fromMTK(buf) {

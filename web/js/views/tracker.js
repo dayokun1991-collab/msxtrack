@@ -3,7 +3,7 @@ import { noteName, NOTE_OFF, ROWS, clamp, PAT_AREAS } from '../mtk.js';
 import { FX, COL_HINTS, JAM_HINT } from '../hints.js';
 import {
   app, $, hex, PIANO, edit, registerView, showStatus, jam, jamOff, voiceCount, isSccVoice, insForVoice, VOICE_NAMES,
-  play, stop, isSccIns, insLabel,
+  play, stop, isSccIns, insLabel, selectIns,
 } from '../core.js';
 
 const grid = $('grid');
@@ -74,8 +74,7 @@ function matchBank() {
   if (app.ch === lastCh) return;       // only when the cursor goes to another voice
   lastCh = app.ch;
   if (!app.ins || isSccVoice(app.ch) === isSccIns(app.ins)) return;
-  app.ins = insForVoice(app.ins, app.ch);
-  if (isSccIns(app.ins)) app.wave = app.song.stepByte(app.ins, 0, 3) & 31;
+  selectIns(insForVoice(app.ins, app.ch));
   const name = app.song.insName(app.ins);
   showStatus(`Voice ${VOICE_NAMES[app.ch]} plays ${isSccIns(app.ins) ? 'SCC' : 'PSG'} instrument ${insLabel(app.ins)}${name ? ` (${name})` : ''}`);
 }
@@ -131,7 +130,8 @@ function updateHint() {
     if (c.fx != null) {
       let [code, name, desc] = FX[c.fx];
       // on the SCC voices the noise number is the waveform number
-      if (c.fx === 8 && isSccVoice(app.ch)) { name = 'Waveform'; desc = 'waveform xx (20 or more = the instrument\'s)'; }
+      if (c.fx === 8 && app.ch === 7) { name = 'Waveform'; desc = 'does nothing on voice H: the SCC chip gives H the same waveform as G (set it on G)'; }
+      else if (c.fx === 8 && isSccVoice(app.ch)) { name = 'Waveform'; desc = 'waveform xx (20 or more = the instrument\'s)'; }
       h = `${pre}<b>${code} ${name}</b> — ${desc}. Here: ${hex(c.fx, 1)}${hex(c.param)}.`;
     } else h = pre + COL_HINTS[3];
   }

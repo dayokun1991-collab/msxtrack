@@ -3,7 +3,7 @@
 // editor writes note-offs to give notes their length.
 import { noteName, NOTE_OFF, clamp } from '../mtk.js';
 import {
-  app, $, registerView, songChanged, pushUndo, insColor, jam, jamOff, voiceInstruments, saveUI, showStatus, voiceCount, isSccVoice, insForVoice, VOICE_NAMES, isSccIns, selectIns,
+  app, $, registerView, renderAll, songChanged, pushUndo, insColor, jam, jamOff, voiceInstruments, saveUI, showStatus, voiceCount, isSccVoice, insForVoice, VOICE_NAMES, isSccIns, selectIns,
 } from '../core.js';
 
 const CW = 22, RH = 12, KW = 52, NOTES = 96;
@@ -521,7 +521,7 @@ document.querySelector('.pr-bar .voices').addEventListener('click', (e) => {
   if (app.ins && isSccVoice(app.rollVoice) !== isSccIns(app.ins)) selectIns(insForVoice(app.ins, app.rollVoice));
   sel.clear();
   saveUI();
-  render();
+  renderAll();                         // also the title: "Pattern xx · voice F"
   showStatus(`Piano roll: voice ${VOICE_NAMES[app.rollVoice]}${isSccVoice(app.rollVoice) ? ' (SCC)' : ''}`);
 });
 

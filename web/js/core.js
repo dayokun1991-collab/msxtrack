@@ -74,9 +74,13 @@ export const isSccIns = (i) => i > SCCINS;
 // the instrument bank a voice plays from: an instrument id there with the same number
 export const insForVoice = (i, v) => ((i & 15) || 1) + (isSccVoice(v) ? SCCINS : 0);
 // select an instrument (an SCC one also selects its first step's waveform for the editor)
+// Every window then shows it (the instrument panel, its bank tab, the piano roll
+// title); the redraw waits until the caller has finished its own.
+let redrawSoon = false;
 export function selectIns(i) {
   app.ins = i;
   if (isSccIns(i)) app.wave = app.song.stepByte(i, 0, 3) & 31;
+  if (!redrawSoon) { redrawSoon = true; queueMicrotask(() => { redrawSoon = false; renderAll(); }); }
 }
 export const insLabel = (i) => (isSccIns(i) ? `S${hex(i - SCCINS, 1)}` : hex(i, 1));
 
@@ -231,7 +235,7 @@ export function undoRedo(redo) {
 // ---------------------------------------------------------------------------
 // songs
 // ---------------------------------------------------------------------------
-export function loadSong(song, label, rack = null) {
+export function loadSong(song, label, rack = null, opts = {}) {
   stop();
   app.song = song;
   app.undo.length = 0;
@@ -240,7 +244,11 @@ export function loadSong(song, label, rack = null) {
   app.pat = song.order(0);
   app.saved = true;
   app.rack = rack || deriveRack(song);
-  if (song.usesScc()) app.scc = true;
+  // the SCC voices are shown for a song that has SCC notes or sounds; scc:
+  // keep them on (a restored song), with starting sounds if it has none
+  app.scc = song.usesScc() || ('scc' in opts ? !!opts.scc : song.hasSccSounds());
+  if (app.scc) sccDefaults(song);            // (does nothing when it has SCC sounds)
+  if (!app.scc && (app.ch >= 3 || app.rollVoice >= 3)) { app.ch = 0; app.rollVoice = 0; }
   audio.send({ type: 'song', data: song.data });
   autosave();
   saveUI();
@@ -315,7 +323,7 @@ export function autosave() {
 export function saveNow() {
   clearTimeout(saveTimer);
   try {
-    const b = app.song.toMTK();
+    const b = app.song.toMTK({ sounds: true });
     let s = '';
     for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
     localStorage.setItem(STORE_KEY, JSON.stringify({ mtk: btoa(s), saved: app.saved }));
@@ -364,8 +372,15 @@ for (const t of ['input', 'change', 'focusout']) {
     const el = e.target;
     if (!el?.matches?.('input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea')) return;
     if (t === 'input') { el.dataset.typing = '1'; return; }
+    if (!el.dataset.typing) return;      // nothing typed (Tab only passing through)
     delete el.dataset.typing;
-    setTimeout(() => { for (const v of views) v.render?.(); });
+    setTimeout(() => {
+      // a redraw can replace the field that has the focus now (Tab to the next
+      // box): give the focus back to the new field in its place
+      const a = document.activeElement, key = a && a !== document.body ? (a.id ? `#${CSS.escape(a.id)}` : a.getAttribute('aria-label') ? `[aria-label="${CSS.escape(a.getAttribute('aria-label'))}"]` : null) : null;
+      for (const v of views) v.render?.();
+      if (key && !document.contains(a)) document.querySelector(key)?.focus();
+    });
   }, true);
 }
 

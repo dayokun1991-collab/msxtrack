@@ -107,20 +107,31 @@ export function openMidiImport(buf, name) {
     for (let i = 1; i < 16; i++) if (named && app.song.insName(bank + i) === named) return i;
     return g.hi < 60 ? bass : lead;
   };
-  const insOpts = (sel) => Array.from({ length: 15 }, (_, k) => k + 1)
-    .map((i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${hex(i, 1)} ${esc(app.song.insName(i))}</option>`).join('');
+  // the names of the bank the track's voice plays: PSG for A-C, SCC for D-H
+  const insOpts = (sel, scc) => Array.from({ length: 15 }, (_, k) => k + 1)
+    .map((i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${scc ? 'S' : ''}${hex(i, 1)} ${esc(app.song.insName((scc ? SCCINS : 0) + i))}</option>`).join('');
   $('mi-groups').innerHTML = `<tr><th>Track</th><th>Notes</th><th>Range</th><th>Voice</th><th>Sound</th></tr>${parsed.groups.map((g) => {
     const nm = esc(g.name || `Track ${g.track + 1}`);
     return `<tr><td>${nm} <small>ch ${g.ch + 1}${g.drums ? ' · drums' : ''}</small></td>
       <td>${g.count}</td><td>${g.drums ? '' : `${midiName(g.lo)}–${midiName(g.hi)}`}</td>
       <td><select data-g="${g.key}" aria-label="Voice for ${nm}">${opts(voices[g.key] ?? 8)}</select></td>
-      <td>${g.drums ? '<small>kick, snare, hi-hat</small>' : `<select data-s="${g.key}" aria-label="Sound for ${nm}">${insOpts(soundFor(g))}</select>`}</td></tr>`;
+      <td>${g.drums ? '<small>kick, snare, hi-hat</small>' : `<select data-s="${g.key}" aria-label="Sound for ${nm}">${insOpts(soundFor(g), (voices[g.key] ?? 8) >= 3 && (voices[g.key] ?? 8) < 8)}</select>`}</td></tr>`;
   }).join('')}`;
   const nt = parsed.tempos.length - 1;
   $('mi-bpm').textContent = `${Math.round(60e6 / parsed.tempo)} BPM${nt ? ` (and ${nt} tempo change${nt > 1 ? 's' : ''}, written as Fxx)` : ''}`;
   $('mi-msg').textContent = '';
   dlg.showModal();
 }
+
+// a track moved between A-C and D-H: its sound list shows that bank's names
+$('mi-groups').addEventListener('change', (e) => {
+  const v = e.target.closest('[data-g]');
+  if (!v) return;
+  const s = $('mi-groups').querySelector(`[data-s="${CSS.escape(v.dataset.g)}"]`);
+  if (!s) return;
+  const scc = +v.value >= 3 && +v.value < 8;
+  [...s.options].forEach((o) => { const i = +o.value; o.textContent = `${scc ? 'S' : ''}${hex(i, 1)} ${app.song.insName((scc ? SCCINS : 0) + i)}`; });
+});
 
 $('mi-go').addEventListener('click', (e) => {
   e.preventDefault();

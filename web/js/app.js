@@ -137,7 +137,8 @@ onRollEdit(() => renderAll());
 const held = new Map();   // key code -> voice playing it
 
 function isTyping(el) {
-  return el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') && el.type !== 'range';
+  // (a checkbox is not a text field: Ctrl+Z and the other shortcuts work there)
+  return el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') && !['range', 'checkbox'].includes(el.type);
 }
 
 function previewVoice() {
@@ -155,7 +156,7 @@ document.addEventListener('keydown', (e) => {
   if (fkeys[k]) { e.preventDefault(); fkeys[k](); return; }
   if (mod && (k === 's' || k === 'S')) { e.preventDefault(); saveMTK(); return; }   // also from a text field
   if (isTyping(e.target)) return;
-  if (e.target.tagName === 'BUTTON' && (k === 'Enter' || k === ' ')) return;
+  if ((e.target.tagName === 'BUTTON' || ['checkbox', 'radio'].includes(e.target.type)) && (k === 'Enter' || k === ' ')) return;
 
   if (mod && (k === 'z' || k === 'Z')) { e.preventDefault(); undoRedo(e.shiftKey); return; }
   if (mod && (k === 'y' || k === 'Y')) { e.preventDefault(); undoRedo(true); return; }
@@ -232,7 +233,7 @@ function download(blob, name) {
 }
 
 function saveMTK() {
-  download(new Blob([app.song.toMTK()], { type: 'application/octet-stream' }), `${fileBase()}.mtk`);
+  download(new Blob([app.song.toMTK({ sounds: true })], { type: 'application/octet-stream' }), `${fileBase()}.mtk`);
   app.saved = true;
   saveNow();
   showStatus('Saved as .MTK – it also loads on a real MSX');
@@ -312,7 +313,7 @@ $('exp-go').addEventListener('click', async (e) => {
 });
 
 $('btn-help').onclick = () => $('dlg-help').showModal();
-$('help-fx').innerHTML = `<tr><th colspan="2">Effects (tracker)</th></tr>${FX.map(([c, n, d]) => `<tr><th>${c}</th><td><b>${n}</b> – ${d}</td></tr>`).join('')}`;
+$('help-fx').innerHTML = `<tr><th colspan="2">Effects (tracker)</th></tr>${FX.map(([c, n, d]) => `<tr><th>${c}</th><td><b>${n}</b> – ${d}${c === '8xx' ? '. On the SCC voices D–G: waveform xx (H always uses G\'s waveform)' : ''}</td></tr>`).join('')}`;
 
 window.addEventListener('beforeunload', () => { saveUI(); saveNow(); });
 
@@ -334,7 +335,7 @@ window.addEventListener('beforeunload', () => { saveUI(); saveNow(); });
   if (restored) { song = restored.song; saved = restored.saved; rack = ui?.rack?.length ? ui.rack : null; } else {
     try { song = await fetchSong('demo.mtk'); } catch { song = new Song(); }
   }
-  loadSong(song, null, rack);
+  loadSong(song, null, rack, restored ? { scc: app.scc } : {});
   app.saved = saved;
   setMode(app.mode);
   setView(ui?.view && ['rack', 'roll', 'tracker'].includes(ui.view) ? ui.view : 'rack');

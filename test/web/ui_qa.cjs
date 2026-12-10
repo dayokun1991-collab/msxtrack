@@ -184,6 +184,54 @@ function midi(name) {
   check('... and the status says so', /plays SCC instrument S2/.test(await status()), await status());
   await page.setViewportSize({ width: 1600, height: 1000 });
 
+  // ---- the instrument panel follows a bank change made by the tracker ----
+  await page.click('#tab-tracker');
+  await page.locator('#ins-bank [data-bank="0"]').click();
+  await page.locator('#ins-list button[data-i="3"]').click();
+  await ev(() => { const a = window.msxtrack.app; a.ch = 2; a.col = 0; });
+  await page.focus('#grid');
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(100);
+  const panel = await ev(() => ({ ins: window.msxtrack.app.ins, sel: document.querySelector('#ins-list .sel')?.dataset.i, name: document.getElementById('ins-name').value, nameOf: window.msxtrack.app.song.insName(19) }));
+  check('moving to voice D shows the SCC instrument in the instrument panel', panel.ins === 19 && panel.sel === '19' && panel.name === panel.nameOf, JSON.stringify(panel));
+
+  // ---- Tab goes through the step boxes, not back to the first one ----
+  await page.click('#ins-name');
+  const seen = [];
+  for (let i = 0; i < 14; i++) { await page.keyboard.press('Tab'); await page.waitForTimeout(30); seen.push(await ev(() => document.activeElement.getAttribute('aria-label') || document.activeElement.id || document.activeElement.tagName)); }
+  check('Tab moves on through the instrument steps (no keyboard trap)', !seen.includes('BODY') && seen.includes('ARP step 1') && seen.includes('ARP step 2'), seen.join(' | '));
+
+  // ---- pasting a PSG instrument into the SCC bank drops N and E ----
+  await page.locator('#ins-bank [data-bank="0"]').click();
+  await page.locator('#ins-list button[data-i="9"]').click();
+  await ev(() => window.msxtrack.app.song.setStepByte(9, 0, 4, 5));
+  await page.click('#ins-copy');
+  await page.locator('#ins-bank [data-bank="16"]').click();
+  await page.locator('#ins-list button[data-i="29"]').click();
+  await page.click('#ins-paste');
+  check('a PSG instrument pasted on the SCC loses the envelope flag', ((await ev(() => window.msxtrack.app.song.stepByte(29, 0, 4))) & 6) === 0);
+
+  // ---- Ctrl+Z with the focus on a checkbox ----
+  const u0 = await ev(() => window.msxtrack.app.undo.length);
+  await page.focus('#song-scc');
+  await page.keyboard.press('Control+z');
+  check('Ctrl+Z works with the focus on a checkbox', (await ev(() => window.msxtrack.app.undo.length)) === u0 - 1);
+
+  // ---- SCC sounds without SCC notes are kept on reload; New switches the SCC off ----
+  await page.click('#btn-new');
+  await page.waitForTimeout(200);
+  check('New gives a song without the SCC', !(await ev(() => window.msxtrack.app.scc)));
+  await page.check('#song-scc');
+  await page.locator('#ins-bank [data-bank="16"]').click();
+  await page.locator('#ins-list button[data-i="17"]').click();
+  await page.fill('#ins-name', 'MYLEAD');
+  await page.press('#ins-name', 'Enter');
+  await ev(() => { const s = window.msxtrack.app.song; s.setWave(5, Array.from({ length: 32 }, (_, i) => (i < 16 ? 100 : -100))); });
+  await page.reload();
+  await page.waitForFunction(() => window.msxtrack && window.msxtrack.app.song);
+  const kept = await ev(() => ({ scc: window.msxtrack.app.scc, name: window.msxtrack.app.song.insName(17), w: window.msxtrack.app.song.data[window.msxtrack.app.song.waveOffset(5)] }));
+  check('SCC sounds with no SCC notes yet are kept on reload', kept.scc && kept.name === 'MYLEAD' && kept.w === 100, JSON.stringify(kept));
+
   check('no page errors', errors.length === 0, errors.join(' | '));
   await browser.close();
   console.log(`RESULT fails=${fails}`);
