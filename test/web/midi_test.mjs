@@ -135,6 +135,33 @@ check('MSX note 37 is MIDI 60 (middle C)', toMidiNote(37) === 60);
   const bpm2 = 60e6 / mm.tempo;
   check('export: a groove plays at its average speed (8 4 -> 6 frames a row: 150 BPM)', Math.abs(bpm2 - 59.923 * 60 / 24) < 0.5, bpm2.toFixed(1));
 }
+// Cxx and 9xx: notes as long as they sound; the file lasts as long as the song
+{
+  const s = Song.fromMTK(readFileSync('web/songs/new.mtk'));
+  const E = { note: 0, ins: 0, vol: null, fx: null, param: 0 };
+  for (let r = 0; r < s.patlen; r++) for (let v = 0; v < 8; v++) s.setCell(0, r, v, E);
+  s.patlen = 16; s.speed = 6; s.groove = []; s.setOrder(0, 0); s.length = 1;
+  s.setCell(0, 0, 0, { note: 37, ins: 1, vol: null, fx: 0xc, param: 2 });    // cut after 2 frames
+  s.setCell(0, 4, 0, { note: 39, ins: 1, vol: null, fx: 0x9, param: 3 });    // 3 frames late
+  s.setCell(0, 6, 0, { note: 97, ins: 0, vol: null, fx: null, param: 0 });
+  s.setCell(0, 8, 0, { note: 41, ins: 1, vol: null, fx: 0xc, param: 0 });    // cut at once: silent
+  s.setCell(0, 12, 1, { note: 43, ins: 1, vol: null, fx: null, param: 0 });  // rings to the end
+  const mm = parseMidi(songToMidi(s, { hz: 60 }));
+  const ns = mm.notes.map((n) => [n.note - 23, n.tick, n.end]);           // 24 ticks a row, 4 a frame
+  check('export: C02 makes a 2-frame note', ns.some(([n, a, b]) => n === 37 && a === 0 && b === 8), JSON.stringify(ns));
+  check('export: 903 starts the note 3 frames late', ns.some(([n, a, b]) => n === 39 && a === 4 * 24 + 12 && b === 6 * 24), JSON.stringify(ns));
+  check('export: a C00 note is left out', !ns.some(([n]) => n === 41), JSON.stringify(ns));
+  check('export: the file ends where the song does', mm.end === 16 * 24 && ns.some(([n, , b]) => n === 43 && b === 16 * 24), mm.end);
+  const back = midiToSong(mm, { voices: defaultVoices(mm.groups), sounds: {}, drums: [], base: Song.fromMTK(readFileSync('web/songs/new.mtk')), hz: 60 }).song;
+  let rows = 0;
+  for (let k = 0; k < back.length; k++) {
+    const p = back.order(k);
+    let last = back.patlen;
+    for (let r = 0; r < last; r++) for (let v = 0; v < 3; v++) if (back.getCell(p, r, v).fx === 0xd) last = r + 1;
+    rows += last;
+  }
+  check('import of it: the song is as long as the file (16 rows)', rows === 16, rows);
+}
 // an SCC song's MIDI file imports back to voices D-H, with the SCC sounds
 {
   const { sccDefaults } = await import('../../web/js/sccdefaults.js');

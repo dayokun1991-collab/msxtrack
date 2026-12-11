@@ -262,6 +262,43 @@ function midi(name) {
   const st = await ev(() => { const s = window.msxtrack.app.song; return [1, 2].map((k) => [s.stepByte(2, k, 0), s.stepByte(2, k, 4)]); });
   check('steps added with Steps copy the last step (volume and T on)', st.every(([v, f]) => v === 13 && (f & 1)), JSON.stringify(st));
 
+  // ---- fewer steps than the loop point: the loop goes (it would do nothing) ----
+  await page.fill('#ins-len', '16'); await page.press('#ins-len', 'Enter');
+  await page.selectOption('#ins-loop', '12');
+  await page.fill('#ins-len', '4'); await page.press('#ins-len', 'Enter');
+  const lp = await ev(() => [window.msxtrack.app.song.insByte(2, 1), document.getElementById('ins-loop').value]);
+  check('Steps below the loop point sets the loop to none', lp[0] === 255 && lp[1] === '255', JSON.stringify(lp));
+  // the Knobs view adds steps the same way (a copy of the last one)
+  const kn = await ev(() => {
+    const s = window.msxtrack.app.song;
+    for (let k = 1; k < 16; k++) for (let f = 0; f < 5; f++) s.setStepByte(3, k, f, 0);
+    s.setInsByte(3, 0, 1); s.setStepByte(3, 0, 0, 11); s.setStepByte(3, 0, 4, 1);
+    s.setInsLen(3, 4);
+    return [1, 2, 3].map((k) => s.stepByte(3, k, 0));
+  });
+  check('Song.setInsLen (the Classic and Knobs views) copies the last step', kn.every((v) => v === 11), JSON.stringify(kn));
+
+  // ---- Paste into another song: no chain, and the sample drum comes along ----
+  await ev(() => {
+    const s = window.msxtrack.app.song;
+    s.setSample(3, Array.from({ length: 200 }, (_, i) => (i * 5) & 15));
+    s.setInsByte(4, 3, (s.insByte(4, 3) & 15) | (3 << 4)); s.setInsByte(4, 7, 5);
+  });
+  await page.locator('#ins-list button[data-i="4"]').click();
+  await page.click('#ins-copy');
+  const cleared = await ev(() => {
+    const a = window.msxtrack.app, s = a.song;
+    a.clipFrom = {};                         // as if copied in another song
+    for (let k = 1; k < 16; k++) s.setSample(k, []);
+    return true;
+  });
+  await page.locator('#ins-list button[data-i="7"]').click();
+  await page.click('#ins-paste');
+  const pz = await ev(() => { const s = window.msxtrack.app.song, k = s.insByte(7, 3) >> 4; return { next: s.insByte(7, 7), k, len: k ? s.sampleLength(k) : 0, st: document.getElementById('status').textContent }; });
+  check('an instrument pasted from another song has no chain', cleared && pz.next === 0, JSON.stringify(pz));
+  check('... and brings its sample drum', pz.k > 0 && pz.len === 200, JSON.stringify(pz));
+  await page.locator('#ins-list button[data-i="2"]').click();
+
   // ---- a volume bar click that changes nothing makes no undo step ----
   const u1 = await ev(() => window.msxtrack.app.undo.length);
   const bar = page.locator('#steps .bar[data-step="0"]'), bb = await bar.boundingBox();
@@ -336,6 +373,22 @@ function midi(name) {
   const mv = await ev((p) => { const s = window.msxtrack.app.song; return [0, 1, 2, 3, 4].map((r) => s.getCell(p, r, 0).note); }, P2);
   check('a note moved up to the next note stops there and keeps it', mv[4] === 51 && mv[3] === 49 && !mv[0], JSON.stringify(mv));
   check('... and the next note keeps its effect', (await ev((p) => window.msxtrack.app.song.getCell(p, 4, 0).fx, P2)) === 0xa);
+
+  // a note drawn to the end of the pattern ends there: a C on its last row
+  await ev((p) => {
+    const s = window.msxtrack.app.song;
+    for (let r = 0; r < s.patlen; r++) s.setCell(p, r, 0, { note: 0, ins: 0, vol: null, fx: null, param: 0, fx2: null, param2: 0 });
+  }, P2);
+  await page.click('#tab-tracker'); await page.click('#tab-roll');
+  const plen = await ev(() => window.msxtrack.app.song.patlen);
+  await ev(() => { document.getElementById('pr-scroll').scrollLeft = 1e6; });
+  const gb = await page.locator('#pr-grid').boundingBox();
+  await page.mouse.move(gb.x + (plen - 3) * 22 + 6, gb.y + (96 - 49) * 12 + 6);
+  await page.mouse.down();
+  await page.mouse.move(gb.x + (plen - 1) * 22 + 12, gb.y + (96 - 49) * 12 + 6, { steps: 5 });
+  await page.mouse.up();
+  const endc = await ev((p) => { const s = window.msxtrack.app.song, r = s.patlen - 1; return { notes: Array.from({ length: s.patlen }, (_, k) => s.getCell(p, k, 0).note).filter(Boolean), last: s.getCell(p, r, 0), speed: s.speed }; }, P2);
+  check('a roll note to the end of the pattern gets a cut on its last row', endc.notes.length === 1 && endc.last.fx === 12 && endc.last.param === endc.speed - 1, JSON.stringify(endc));
 
   // typing an effect is one undo step
   await page.click('#tab-tracker');

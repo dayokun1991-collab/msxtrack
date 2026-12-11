@@ -2,7 +2,7 @@
 import { Song, MAXPAT, clamp } from './mtk.js';
 import { FX } from './hints.js';
 import { sccIsDefault } from './sccdefaults.js';
-import { renderSong, toWav, toMp3 } from './export.js';
+import { renderSong, toWav, toMp3, MAX_SECONDS } from './export.js';
 import { makeRom, loadTemplate } from './rom.js';
 import { makeVgm } from './vgm.js';
 import { songToMidi } from './midifile.js';
@@ -305,7 +305,9 @@ $('exp-go').addEventListener('click', async (e) => {
     prog.value = 1;
     const secs = audioData.left.length / 44100;
     download(blob, `${fileBase()}.${fmt}`);
-    $('exp-msg').textContent = `Done: ${Math.floor(secs / 60)}:${String(Math.round(secs % 60)).padStart(2, '0')}, ${audioData.right ? 'stereo' : 'mono'}, ${(blob.size / 1024).toFixed(0)} KB.`;
+    const rs = Math.round(secs);
+    $('exp-msg').textContent = `Done: ${Math.floor(rs / 60)}:${String(rs % 60).padStart(2, '0')}, ${audioData.right ? 'stereo' : 'mono'}, ${(blob.size / 1024).toFixed(0)} KB.`
+      + (audioData.cut ? ` The song is longer than ${MAX_SECONDS / 60} minutes: it was cut there, with a fade.` : '');
   } catch (err) {
     $('exp-msg').textContent = `Export failed: ${err.message}`;
   } finally {

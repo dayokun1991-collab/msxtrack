@@ -468,6 +468,28 @@ sn_found:
         ld a,c
         cp 3
         jr nc,sn_done           ; not on the effect voice
+        ld a,(SMP_ON)           ; a sample playing on another voice: that
+        or a                    ; voice ends, as when its sample ends
+        jr z,sn_take
+        ld a,(SMP_CH)
+        cp c
+        jr z,sn_take
+        push hl
+        push de
+        ld hl,CHAN0+C_ACTIVE
+        ld de,CHSIZE
+        or a
+        jr z,sn_stop
+sn_chan:
+        add hl,de
+        dec a
+        jr nz,sn_chan
+sn_stop:
+        ld (hl),0
+        pop de
+        pop hl
+sn_take:
+        ld a,c
         ld (SMP_PTR),hl
         ld (SMP_LEFT),de
         ld (SMP_CH),a
@@ -860,7 +882,20 @@ ct_adv:
         jr z,ct_step
         dec a
 ct_step:
+        ld c,a                  ; the next step
+        ld b,(ix+C_STEP)        ; the step that was playing
         ld (ix+C_STEP),a
+        push iy
+        pop hl
+        ld a,b
+        call step_flags
+        and 4
+        jr nz,ct_env_on         ; it had E: the envelope goes on
+        ld a,c
+        call step_flags
+        and 4
+        call nz,env_restart     ; the first step with E: the envelope starts
+ct_env_on:
         xor a
 ct_stick:
         ld (ix+C_STICK),a
@@ -870,7 +905,38 @@ ct_chain:
         ld (ix+C_INSL),l
         ld (ix+C_INSH),h
         xor a
-        jr ct_step
+        ld (ix+C_STEP),a
+        call step_flags
+        and 4
+        call nz,env_restart     ; its step 0 has E: its own envelope shape
+        xor a
+        jr ct_stick
+
+; HL = instrument, A = step -> A = the step's flags (keeps HL)
+step_flags:
+        push hl
+        ld e,a
+        add a,a
+        add a,a
+        add a,e
+        add a,I_STEPS+4
+        ld e,a
+        ld d,0
+        add hl,de
+        ld a,(hl)
+        pop hl
+        ret
+
+; HL = instrument: the hardware envelope starts again with its shape
+env_restart:
+        ld de,I_SHAPE
+        add hl,de
+        ld a,(hl)
+        and 0Fh
+        ld (PSGREG+13),a
+        ld a,1
+        ld (PL_ENVTRIG),a
+        ret
 
 ; clamp signed HL to -4095..4095
 clamp_pitch:

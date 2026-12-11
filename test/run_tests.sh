@@ -66,6 +66,7 @@ echo "== song extensions (replayer vs web engine)"
 node test/replayer/ext_equiv.mjs C-BIOS_MSX1 || status=1
 echo "== sample drums (replayer vs web engine, every sample write and its timing)"
 node test/replayer/smp_equiv.mjs C-BIOS_MSX1 || status=1
+node test/replayer/features_equiv.mjs C-BIOS_MSX1 || status=1
 echo "== Konami SCC voices (replayer with an SCC cartridge vs web engine)"
 node test/replayer/scc_equiv.mjs C-BIOS_MSX1 || status=1
 node test/replayer/scc_equiv.mjs C-BIOS_MSX2 expander || status=1

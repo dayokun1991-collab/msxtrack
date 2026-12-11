@@ -208,6 +208,8 @@ export class Engine {
     const len = k || pv ? d[SMPBASE + k * 2] | (d[SMPBASE + k * 2 + 1] << 8) : 0;
     if (len) {
       if (ci >= 3) return;                 // not on the effect voice
+      // a sample playing on another voice: that voice ends, as when its sample ends
+      if (this.smpOn && this.smpCh !== ci) this.ch[this.smpCh].active = 0;
       this.smpPtr = SMPDATA + k * (SMPMAX / 2);
       this.smpLeft = (len + 1) >> 1;
       this.smpCh = ci; this.smpLevel = 0; this.smpOn = 1;
@@ -342,6 +344,12 @@ export class Engine {
   }
 
   applyCell(c, note, iv, fl, par) {
+    // after a library preview (the spare instrument 0) the song's next note
+    // on the voice plays the song's instrument again, not the preview's
+    if (c.preview && ((iv & 0xf0) || (note && note !== NOTE_OFF))) {
+      c.preview = 0;
+      if (!(iv & 0xf0)) { c.ins = c.pvIns; c.insOff = c.pvOff; }
+    }
     if (iv & 0xf0) { this.setInstr(c, iv >> 4); c.vol = 15; }   // full volume unless the cell says
     if (fl & 0x80) c.vol = iv & 15;
     if (note && note !== NOTE_OFF) c.fx = 0xff;
@@ -478,16 +486,26 @@ export class Engine {
     if (a < d[ins + I_SPEED]) { c.stick = a; return; }
     let s = (c.step + 1) & 255;
     const len = d[ins + I_LEN];
+    const flags = (i, k) => d[i + I_STEPS + k * 5 + 4];
     if (s >= len && d[ins + I_NEXT] & 15) {
       c.insOff = this.insAddr(d[ins + I_NEXT] & 15);   // chained: its steps follow on
-      s = 0;
+      c.step = 0; c.stick = 0;
+      if (flags(c.insOff, 0) & 4) this.envRestart(c.insOff);   // with its own envelope shape
+      return;
     } else if (s >= len) {
       const loop = d[ins + I_LOOP];
       if (loop < len) s = loop;
       else s = len ? len - 1 : 0;
     }
+    // the first step with E after one without: the envelope starts again
+    if (!(flags(ins, c.step) & 4) && flags(ins, s) & 4) this.envRestart(ins);
     c.step = s;
     c.stick = 0;
+  }
+
+  envRestart(ins) {
+    this.reg[13] = this.data[ins + I_SHAPE] & 15;
+    this.envTrig = 1;
   }
 
   vibOffset(c) {

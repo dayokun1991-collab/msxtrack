@@ -133,7 +133,10 @@ a song no longer carries over into the loop.
 
 The hardware envelope uses `SHAPE`, plus either a fixed `PERIOD` (mode 0) or a
 period that follows the note (modes 1–4; mode 2 matches the note's pitch).
-That gives the classic AY "buzz bass" and sync sounds.
+That gives the classic AY "buzz bass" and sync sounds. The envelope starts
+(with the instrument's `SHAPE`) on the first step with E: at the note when
+step 0 has E, else at the first E step after steps without it, and again
+when a chain moves on to an instrument whose step 0 has E.
 
 SPACE plays the instrument as a test sound and the live step is marked with
 `>`. Use CTRL+C/CTRL+V to copy instruments and `-` to negate ARP/SWP.
@@ -304,7 +307,8 @@ https://dayokun1991-collab.github.io/msxtrack/app/
   them by writing the voice's volume register 128 times a frame (7.7 kHz),
   so a sample replaces that voice's tone while it lasts, and it takes about
   ¾ of the Z80's time: fine for music, too much for most games. Only one
-  sample plays at a time. The Studio, the .ROM and .VGM exports and the
+  sample plays at a time: a new one cuts the one playing, and the voice it
+  was taken from goes silent (on one row, C wins over B and B over A). The Studio, the .ROM and .VGM exports and the
   MTKPLAY replayer play them; the cartridge tracker does not. On a 50 Hz
   MSX the samples play about 17% lower and slower.
 * **Sound effect tester** (**SFX** in the toolbar): 8 pads, each an
@@ -329,7 +333,8 @@ https://dayokun1991-collab.github.io/msxtrack/app/
   cartridge's format, so they load on a real MSX and in the game replayer.
 * **MP3 and WAV export**, rendered in the browser. You can play the song
   through once or several times, fade out into the loop, and include the
-  mixer.
+  mixer. An export stops at 15 minutes: a longer song is cut there with a
+  fade, and the export says so.
 * **MIDI:**
   * *MIDI keyboard:* click **MIDI** in the toolbar (Chrome or Edge). Keys play
     the selected instrument; with REC on they type notes at the tracker's
@@ -341,14 +346,18 @@ https://dayokun1991-collab.github.io/msxtrack/app/
     MIDI drums become kick, snare and hi-hat. The tempo sets the speed and
     the patterns are cut into 64-row pieces (repeats are shared).
   * *Export:* Export → *MIDI* writes one track per voice and instrument
-    (like the rack's lines), with the tempo and the song's speed changes.
+    (like the rack's lines, each on its own MIDI channel where there are
+    up to 15), with the tempo and the song's speed changes; Cxx and 9xx
+    shorten and delay notes, and the file lasts as long as the song.
     Files MSXTRACK wrote import back to the same voices and sounds, SCC
     voices included.
 * **VGM export:** the song as the sound chip's register writes (VGM 1.61,
   AY-3-8910 at the MSX clock, plus the K051649 SCC when the song uses
   voices D–H; 50 or 60 Hz) for VGM players and chiptune
   archives, with a GD3 tag (title, system MSX). The song plays once as an
-  intro, then loops from its loop point. `test/web/vgm_test.mjs` reads the
+  intro, then loops from its loop point (if a groove does not fit the loop,
+  the VGM holds as many passes as it takes to come round again).
+  `test/web/vgm_test.mjs` reads the
   files back like a player and checks every frame against the engine.
 * **MSX cartridge export (.ROM):** Export → *MSX cartridge* makes a 16KB
   or 32KB cartridge image that plays the song on any MSX (MSX1 and up) or
@@ -436,7 +445,7 @@ song:   incbin "mysong.mtk"
 | `mtk_frame` | – | Call once per frame from the interrupt: plays and writes the PSG |
 | `mtk_sfx` | A = instrument, B = note, C = channel | Plays a sound effect over the music on that channel |
 | `mtk_sfx_stop` | – | Ends the sound effect |
-| `mtk_sfx_bank` | HL = .MTK file | Takes sound-effect instruments from another file (e.g. an "SFX only" song) |
+| `mtk_sfx_bank` | HL = .MTK file | Takes sound-effect instruments from another file (e.g. an "SFX only" song); a chained effect plays the chain in that file |
 
 A non-looping instrument ends after its last step. A looping one (e.g.
 SIREN) plays until `mtk_sfx_stop`. You can read `mtk_PL_PLAYING`,

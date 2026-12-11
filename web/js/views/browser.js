@@ -1,5 +1,5 @@
 // Browser: song settings, instruments, patterns and example songs.
-import { MAXPAT, Song, INSSZ, SCCINS, I_SHAPE, I_NEXT, NSMP } from '../mtk.js';
+import { MAXPAT, Song, INSSZ, SCCINS, I_SHAPE, I_NEXT, NSMP, I_LEN, I_LOOP, I_SPEED } from '../mtk.js';
 import { PRESETS, CATEGORIES, presetBytes } from '../presets.js';
 import {
   app, $, hex, edit, registerView, renderAll, setVal, insColor, patColor, jam, jamOff,
@@ -8,6 +8,12 @@ import {
 import { setIns } from './instrument.js';
 import { setChannelIns, addChannel } from './rack.js';
 
+// the song's length, as the player plays it once through
+function renderInfo() {
+  const s = app.song, secs = Math.round(s.playFrames() / (app.hz === 50 ? 50.159 : 59.923));
+  $('song-info').textContent = `${s.length} position${s.length === 1 ? '' : 's'} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} long`;
+}
+
 function render() {
   const s = app.song;
   setVal('song-name', s.name);
@@ -15,8 +21,7 @@ function render() {
   setVal('song-rows', s.patlen);
   setVal('song-groove', s.groove.join(' '));
   $('song-scc').checked = app.scc;
-  const secs = Math.round(s.playFrames() / (app.hz === 50 ? 50.159 : 59.923));
-  $('song-info').textContent = `${s.length} position${s.length === 1 ? '' : 's'} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} long`;
+  renderInfo();
   renderInsList();
   renderPatList();
   renderLibrary();
@@ -198,17 +203,7 @@ function renderLibrary() {
 
 // a slot for a sample brought from another song: the same sample if the song
 // has it, else a slot no sample and no instrument uses (-1: none free)
-function sampleSlot(vals) {
-  const s = app.song;
-  for (let k = 1; k < NSMP; k++) {
-    const L = s.sampleLength(k);
-    if (L === vals.length && s.getSample(k).every((v, i) => v === vals[i])) return k;
-  }
-  const used = new Set();
-  for (let i = 1; i < 16; i++) used.add(s.data[s.insOffset(i) + I_SHAPE] >> 4);
-  for (let k = 1; k < NSMP; k++) if (!s.sampleLength(k) && !used.has(k)) return k;
-  return -1;
-}
+const sampleSlot = (vals) => app.song.sampleSlot(vals);
 
 function useSound(p) {
   if (isSccIns(app.ins)) { showStatus('Library sounds are PSG instruments: select a PSG instrument (A–C) first'); return; }
@@ -263,7 +258,10 @@ $('lib-list').addEventListener('click', (e) => {
       sample = { len: snd.sample.length, data };
     } else bytes[I_SHAPE] &= 15;
   }
-  jamPreset(bytes, app.octave * 12 + 1, 0, 40, sample);
+  // play the whole sound: a looping one for about two seconds
+  const len = bytes[I_LEN] || 1, spd = bytes[I_SPEED] || 1;
+  const cut = bytes[I_LOOP] < len ? 120 : Math.min(254, len * spd + 2);
+  jamPreset(bytes, app.octave * 12 + 1, 0, cut, sample);
   // mark it in place: rebuilding the list would break a double-click
   document.querySelectorAll('#lib-list .lib-item').forEach((el, k) => {
     el.classList.toggle('sel', k === lib.sel);
@@ -301,4 +299,4 @@ export function loadLibraryFile(buf, fileName) {
   return lib.fileSounds.length;
 }
 
-registerView({ render, onInsChanged: () => { renderInsList(); renderLibrary(); } });
+registerView({ render, onSongChanged: renderInfo, onInsChanged: () => { renderInsList(); renderLibrary(); } });

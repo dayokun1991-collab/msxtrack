@@ -17,6 +17,8 @@ export class Synth {
     this.wpos = 0;
     this.sinceFrame = 0;        // output samples since the frame started
     this.wrapped = false;       // the song has gone round to its loop point
+    this.wraps = 0;             // how many times
+    this.wrapList = [];         // the sample positions of the wraps in the last process() call
     this.onFrame = null;
     // notice the end of the song: the player picks the next position while
     // it reads the last row, so the wrap is when the row after that starts
@@ -27,7 +29,7 @@ export class Synth {
       setOrd(pos);
     };
     e.processRow = () => {
-      if (pending) { pending = false; this.wrapped = true; }
+      if (pending) { pending = false; this.wrapped = true; this.wraps++; }
       processRow();
     };
   }
@@ -66,11 +68,13 @@ export class Synth {
   // samples into outL[0..n) (and outR for stereo)
   process(outL, n, outR = null) {
     let i = 0;
+    this.wrapList.length = 0;
     while (i < n) {
       if (this.untilFrame <= 0) {
-        const was = this.wrapped;
+        const was = this.wrapped, n0 = this.wraps;
         this.frame();
         if (!was && this.wrapped) this.wrapAt = i;   // sample where the loop starts
+        if (this.wraps !== n0) this.wrapList.push(i);
         this.untilFrame += this.samplesPerFrame;
       }
       const w = this.writes;

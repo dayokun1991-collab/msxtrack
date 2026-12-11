@@ -40,7 +40,9 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} $
   // ===== knobs =====
   const K = {
     len: { get: () => ib(0), min: 1, max: 16, def: 1 },
-    loop: { get: async () => { const v = await ib(1); return v < 16 ? v : -1; }, min: -1, max: 15, def: -1 },
+    // the loop goes to a step of the sound: up to Steps - 1 (Steps is 1 here: the
+    // Steps knob was just reset)
+    loop: { get: async () => { const v = await ib(1); return v < 16 ? v : -1; }, min: -1, max: 0, def: -1 },
     speed: { get: () => ib(2), min: 1, max: 63, def: 1 },
     shape: { get: async () => (await ib(3)) & 15, min: 0, max: 15, def: 0 },
     emode: { get: async () => Math.min(4, await ib(4)), min: 0, max: 4, def: 0 },

@@ -70,6 +70,13 @@ function place(p, v, row, len, cell) {
   if (end < plen) {                    // a note-off ends it; a volume or effect there stays
     const e = s.getCell(p, end, v);
     if (!e.note) s.setCell(p, end, v, { ...e, note: NOTE_OFF });
+  } else {
+    // a note to the end of the pattern ends there too (as drawn), not in the
+    // next pattern: a C (cut) on its last row, in a free effect column
+    const r = plen - 1, g = s.groove, fpr = g.length ? Math.min(...g) : s.speed;
+    const c = s.getCell(p, r, v), f2 = s.getFx2(p, r, v), cut = Math.max(0, fpr - 1);
+    if (c.fx == null || c.fx === 12) s.setCell(p, r, v, { ...c, fx: 12, param: cut });
+    else if (v < 3 && (f2.fx == null || f2.fx === 12)) s.setCell(p, r, v, { ...c, fx2: 12, param2: cut });
   }
 }
 

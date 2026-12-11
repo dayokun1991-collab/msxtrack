@@ -192,10 +192,14 @@ export function setMixer() {
 // ---------------------------------------------------------------------------
 // editing and undo
 // ---------------------------------------------------------------------------
+let changedTimer = 0;
 export function songChanged() {
   audio.send({ type: 'song', data: app.song.data });
   app.saved = false;
   autosave();
+  // views that sum up the song (its length) catch up once the edits pause
+  clearTimeout(changedTimer);
+  changedTimer = setTimeout(() => emit('onSongChanged'), 150);
 }
 
 // all song edits go through here: undo snapshot, then sync and redraw

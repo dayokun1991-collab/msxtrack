@@ -158,29 +158,39 @@ export class Song {
     this.data[o + 1] = fx != null ? param : 0;
   }
 
+  // the effects of a row in the order the player applies them: the cells of
+  // A-C, then their second effect column, then the SCC voices D-H (so of two
+  // Fxx on a row, the last one in this order wins)
+  rowEffects(pat, r, scc = this.usesScc()) {
+    const out = [];
+    for (let v = 0; v < 3; v++) out.push(this.getCell(pat, r, v));
+    for (let v = 0; v < 3; v++) out.push(this.getFx2(pat, r, v));
+    if (scc) for (let v = 3; v < 8; v++) out.push(this.getCell(pat, r, v));
+    return out;
+  }
+
   // frames the song takes once through its playlist, as the player plays it:
-  // the groove or speed, Fxx speed changes, Dxx and Bxx jumps (until it ends
-  // or comes back to a place it already played)
+  // the groove or speed, Fxx speed changes, Dxx and Bxx jumps; it has gone
+  // round when it goes past the end or jumps back (as the exports count it)
   playFrames() {
-    const g = this.groove, NV = this.usesScc() ? 8 : 3, seen = new Set();
+    const g = this.groove, scc = this.usesScc();
     let speed = this.speed, grvOff = false, gp = 0, frames = 0, pos = 0, start = 0;
-    while (pos < this.length && !seen.has(`${pos}:${start}`)) {
-      seen.add(`${pos}:${start}`);
+    for (let guard = 0; guard < 256 && pos < this.length; guard++) {
       const pat = this.order(pos);
       let jump = -1, brk = -1;
       for (let r = start; r < this.patlen; r++) {
-        for (let v = 0; v < NV; v++) {
-          for (const f of [this.getCell(pat, r, v), this.getFx2(pat, r, v)]) {
-            if (f.fx === 0xf && f.param) { speed = f.param; grvOff = true; }
-            else if (f.fx === 0xd) brk = f.param;
-            else if (f.fx === 0xb) jump = f.param;
-          }
+        for (const f of this.rowEffects(pat, r, scc)) {
+          if (f.fx === 0xf && f.param) { speed = f.param; grvOff = true; }
+          else if (f.fx === 0xd) brk = f.param;
+          else if (f.fx === 0xb) jump = f.param;
         }
         if (!grvOff && g.length) { frames += g[gp] || speed; gp = (gp + 1) % g.length; } else frames += speed;
         if (jump >= 0 || brk >= 0) break;
       }
       start = brk >= 0 && brk < this.patlen ? brk : 0;
-      pos = jump >= 0 ? jump : pos + 1;
+      const next = jump >= 0 ? jump : pos + 1;
+      if (next >= this.length || next <= pos) break;
+      pos = next;
     }
     return frames;
   }
@@ -249,6 +259,18 @@ export class Song {
   setInsName(i, s) { writeText(this.data, this.insOffset(i) + I_NAME, 8, s.toUpperCase()); }
   insByte(i, off) { return this.data[this.insOffset(i) + off]; }
   setInsByte(i, off, v) { this.data[this.insOffset(i) + off] = v & 255; }
+  // change an instrument's step count: new steps start as a copy of the last
+  // one (unless they still hold something from before); a loop point past
+  // the end becomes "none"
+  setInsLen(i, len) {
+    const old = this.insByte(i, I_LEN) || 1;
+    this.setInsByte(i, I_LEN, len);
+    for (let k = old; k < len; k++) {
+      if ([0, 1, 2, 3, 4].some((f) => this.stepByte(i, k, f))) continue;
+      for (let f = 0; f < STEPSZ; f++) this.setStepByte(i, k, f, this.stepByte(i, old - 1, f));
+    }
+    if (this.insByte(i, I_LOOP) < 255 && this.insByte(i, I_LOOP) >= len) this.setInsByte(i, I_LOOP, 255);
+  }
   stepByte(i, step, field) { return this.data[this.insOffset(i) + I_STEPS + step * STEPSZ + field]; }
   setStepByte(i, step, field, v) { this.data[this.insOffset(i) + I_STEPS + step * STEPSZ + field] = v & 255; }
 
@@ -308,6 +330,17 @@ export class Song {
   sampleLength(k) { return this.data[SMPBASE + k * 2] | (this.data[SMPBASE + k * 2 + 1] << 8); }
   sampleOffset(k) { return SMPDATA + k * (SMPMAX / 2); }
   // values 0-15, one per sample
+  // the sample slot for these values: one that already holds them, else a free
+  // one that no instrument points at (-1: none free)
+  sampleSlot(vals) {
+    for (let k = 1; k < NSMP; k++) {
+      if (this.sampleLength(k) === vals.length && this.getSample(k).every((v, i) => v === vals[i])) return k;
+    }
+    const used = new Set();
+    for (let i = 1; i < 16; i++) used.add(this.data[this.insOffset(i) + I_SHAPE] >> 4);
+    for (let k = 1; k < NSMP; k++) if (!this.sampleLength(k) && !used.has(k)) return k;
+    return -1;
+  }
   getSample(k) {
     const L = this.sampleLength(k), o = this.sampleOffset(k), out = new Uint8Array(L);
     for (let i = 0; i < L; i++) out[i] = (this.data[o + (i >> 1)] >> (i & 1 ? 0 : 4)) & 15;

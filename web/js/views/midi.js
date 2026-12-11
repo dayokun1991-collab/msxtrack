@@ -46,12 +46,18 @@ function noteOff(m) {
   if (![...held.values()].some((x) => x.voice === h.voice)) jamOff(h.voice);
   // a recorded note ends where the key is let go (if nothing is there, and
   // no other note started on the voice in between: that one already ended it)
-  if (h.row >= 0 && app.playing && app.playPat === h.pat && app.playRow > h.row) {
-    const s = app.song;
-    for (let r = h.row + 1; r < app.playRow; r++) if (s.getCell(h.pat, r, h.voice).note) return;
-    const c = s.getCell(h.pat, app.playRow, h.voice);
-    if (!c.note) edit(() => s.setCell(h.pat, app.playRow, h.voice, { ...c, note: NOTE_OFF }));
+  if (h.row < 0 || !app.playing) return;
+  const s = app.song, pat = app.playPat, row = app.playRow;
+  if (pat === h.pat) {
+    if (row <= h.row) return;
+    for (let r = h.row + 1; r < row; r++) if (s.getCell(h.pat, r, h.voice).note) return;
+  } else {
+    // held into the next pattern: the note-off goes there, at the key's release
+    for (let r = h.row + 1; r < s.patlen; r++) if (s.getCell(h.pat, r, h.voice).note) return;
+    for (let r = 0; r < row; r++) if (s.getCell(pat, r, h.voice).note) return;
   }
+  const c = s.getCell(pat, row, h.voice);
+  if (!c.note) edit(() => s.setCell(pat, row, h.voice, { ...c, note: NOTE_OFF }));
 }
 
 let access = null;

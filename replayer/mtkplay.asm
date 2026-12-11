@@ -729,8 +729,14 @@ mtk_sfx_tick:
         ld a,(mtk_SFX_ON)
         or a
         ret z
+        ld hl,(mtk_PL_INSTR)    ; a chain goes on in the effects' own
+        push hl                 ; instruments (another file: mtk_sfx_bank)
+        ld hl,(mtk_SFX_INSTR)
+        ld (mtk_PL_INSTR),hl
         ld ix,mtk_SFXCH
         call mtk_chan_tick
+        pop hl
+        ld (mtk_PL_INSTR),hl
         ld a,(mtk_SFX_CHAN)     ; the effect replaces the music on its channel
         ld hl,mtk_CHAN0+mtk_C_OPL
         ld de,mtk_CHSIZE
@@ -905,6 +911,10 @@ mtk_sx_clr:
         ; length in frames: steps * speed, added up along a chain of
         ; instruments; 0 (until stopped) if the last one loops, or the chain
         ; goes round (more than 16 instruments)
+        ld de,(mtk_PL_INSTR)    ; the chain is in the effects' instruments
+        push de
+        ld de,(mtk_SFX_INSTR)
+        ld (mtk_PL_INSTR),de
         ld bc,0
         ld a,17
 mtk_sx_walk:
@@ -950,6 +960,8 @@ mtk_sx_last:
 mtk_sx_endless:
         ld bc,0
 mtk_sx_time:
+        pop de
+        ld (mtk_PL_INSTR),de
         ld (mtk_SFX_TIME),bc
         pop bc
         ld a,c
@@ -1418,6 +1430,28 @@ mtk_sn_found:
         ld a,c
         cp 3
         jr nc,mtk_sn_done           ; not on the effect voice
+        ld a,(mtk_SMP_ON)           ; a sample playing on another voice: that
+        or a                    ; voice ends, as when its sample ends
+        jr z,mtk_sn_take
+        ld a,(mtk_SMP_CH)
+        cp c
+        jr z,mtk_sn_take
+        push hl
+        push de
+        ld hl,mtk_CHAN0+mtk_C_ACTIVE
+        ld de,mtk_CHSIZE
+        or a
+        jr z,mtk_sn_stop
+mtk_sn_chan:
+        add hl,de
+        dec a
+        jr nz,mtk_sn_chan
+mtk_sn_stop:
+        ld (hl),0
+        pop de
+        pop hl
+mtk_sn_take:
+        ld a,c
         ld (mtk_SMP_PTR),hl
         ld (mtk_SMP_LEFT),de
         ld (mtk_SMP_CH),a
@@ -1810,7 +1844,20 @@ mtk_ct_adv:
         jr z,mtk_ct_step
         dec a
 mtk_ct_step:
+        ld c,a                  ; the next step
+        ld b,(ix+mtk_C_STEP)        ; the step that was playing
         ld (ix+mtk_C_STEP),a
+        push iy
+        pop hl
+        ld a,b
+        call mtk_step_flags
+        and 4
+        jr nz,mtk_ct_env_on         ; it had E: the envelope goes on
+        ld a,c
+        call mtk_step_flags
+        and 4
+        call nz,mtk_env_restart     ; the first step with E: the envelope starts
+mtk_ct_env_on:
         xor a
 mtk_ct_stick:
         ld (ix+mtk_C_STICK),a
@@ -1820,7 +1867,38 @@ mtk_ct_chain:
         ld (ix+mtk_C_INSL),l
         ld (ix+mtk_C_INSH),h
         xor a
-        jr mtk_ct_step
+        ld (ix+mtk_C_STEP),a
+        call mtk_step_flags
+        and 4
+        call nz,mtk_env_restart     ; its step 0 has E: its own envelope shape
+        xor a
+        jr mtk_ct_stick
+
+; HL = instrument, A = step -> A = the step's flags (keeps HL)
+mtk_step_flags:
+        push hl
+        ld e,a
+        add a,a
+        add a,a
+        add a,e
+        add a,mtk_I_STEPS+4
+        ld e,a
+        ld d,0
+        add hl,de
+        ld a,(hl)
+        pop hl
+        ret
+
+; HL = instrument: the hardware envelope starts again with its shape
+mtk_env_restart:
+        ld de,mtk_I_SHAPE
+        add hl,de
+        ld a,(hl)
+        and 0Fh
+        ld (mtk_PSGREG+13),a
+        ld a,1
+        ld (mtk_PL_ENVTRIG),a
+        ret
 
 ; clamp signed HL to -4095..4095
 mtk_clamp_pitch:

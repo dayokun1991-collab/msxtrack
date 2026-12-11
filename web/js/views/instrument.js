@@ -64,7 +64,9 @@ function render() {
     loopSel.add(new Option('none (hold)', 255));
     for (let k = 0; k < STEPS; k++) loopSel.add(new Option(`to step ${k}`, k));
   }
-  loopSel.value = s.insByte(i, I_LOOP) < 16 ? s.insByte(i, I_LOOP) : 255;
+  const lp = s.insByte(i, I_LOOP), ln = s.insByte(i, I_LEN);
+  loopSel.value = lp < 16 && lp < ln ? lp : 255;    // a loop past the end does nothing
+  [...loopSel.options].forEach((o) => { if (+o.value !== 255) o.disabled = +o.value >= ln; });
   const shape = $('ins-shape');
   if (!shape.options.length) SHAPES.forEach((t, k) => shape.add(new Option(t, k)));
   shape.value = s.insByte(i, I_SHAPE) & 15;
@@ -237,7 +239,7 @@ function renderSample() {
   for (let j = 1; j < NSMP; j++) used += (s.sampleLength(j) + 1) >> 1;
   $('smp-info').textContent = !k ? (used ? `samples use ${used} bytes of the song` : '')
     : !s.sampleLength(k) ? 'Empty: pick a drum or a sound file below'
-      : `Replaces the voice's tone while it plays; samples use ${used} bytes. One sample plays at a time (C wins over B, B over A). The MSX spends ¾ of its time on a playing sample.`;
+      : `Replaces the voice's tone while it plays; samples use ${used} bytes. One sample plays at a time: a new one cuts the one playing (in the same row, C wins over B and B over A). The MSX spends ¾ of its time on a playing sample.`;
   drawSample(k);
 }
 
@@ -307,7 +309,7 @@ function markStep(step) {
 }
 
 function onLevels(m) {
-  const st = m.ch.findIndex((c, v) => c.active && c.ins + (v >= 3 ? SCCINS : 0) === app.ins);
+  const st = m.ch.findIndex((c, v) => c.active && (c.cur ?? c.ins) + (v >= 3 ? SCCINS : 0) === app.ins);   // along a chain: the instrument actually playing
   const step = st >= 0 ? m.ch[st].step : -1;
   if (step !== app.shownStep) { app.shownStep = step; markStep(step); }
 }
@@ -329,16 +331,8 @@ $('ins-name').addEventListener('blur', () => {
   if (nameBefore && nameBefore.some((b, i) => b !== app.song.data[i])) pushUndo(nameBefore);
   nameBefore = null;
 });
-// more steps: the new ones start as a copy of the last one (so they sound),
-// unless they still hold something from before
-$('ins-len').addEventListener('change', (e) => insEdit(() => {
-  const s = app.song, i = app.ins, old = s.insByte(i, I_LEN), len = clamp(+e.target.value, 1, 16);
-  s.setInsByte(i, I_LEN, len);
-  for (let k = old; k < len; k++) {
-    if ([0, 1, 2, 3, 4].some((f) => s.stepByte(i, k, f))) continue;
-    for (let f = 0; f < 5; f++) s.setStepByte(i, k, f, s.stepByte(i, old - 1, f));
-  }
-}));
+// more steps: the new ones start as a copy of the last one (so they sound)
+$('ins-len').addEventListener('change', (e) => insEdit(() => { app.song.setInsLen(app.ins, clamp(+e.target.value, 1, 16)); }));
 $('ins-speed').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_SPEED, clamp(+e.target.value, 1, 63)); }));
 $('ins-loop').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_LOOP, +e.target.value); }));
 $('ins-shape').addEventListener('change', (e) => insEdit(() => { app.song.setInsByte(app.ins, I_SHAPE, (app.song.insByte(app.ins, I_SHAPE) & 0xf0) | +e.target.value); }));
@@ -497,6 +491,10 @@ $('ins-test').addEventListener('pointerdown', (e) => {
 $('ins-copy').onclick = () => {
   const o = app.song.insOffset(app.ins);
   app.clipIns = app.song.data.slice(o, o + 96);
+  // a paste into another song needs the sample itself, not this song's slot number
+  app.clipFrom = app.song;
+  const k = app.clipIns[I_SHAPE] >> 4;
+  app.clipSmp = !isSccIns(app.ins) && k && app.song.sampleLength(k) ? app.song.getSample(k) : null;
   showStatus(`Instrument ${insLabel(app.ins)} copied`);
 };
 $('ins-paste').onclick = () => {
@@ -504,15 +502,31 @@ $('ins-paste').onclick = () => {
   // the SCC voices have no noise or hardware envelope: drop those flags (the
   // SCC editor does not show them, and E would make the voice silent)
   const scc = isSccIns(app.ins);
+  const notes = [];
   edit(() => {
     const o = app.song.insOffset(app.ins);
     app.song.data.set(app.clipIns, o);
+    if (app.clipFrom !== app.song) {
+      // from another song: its chain pointed at that song's instruments,
+      // and its sample drum comes with it
+      if (app.song.data[o + I_NEXT]) { app.song.data[o + I_NEXT] = 0; notes.push('its "then play" chain is left out'); }
+      app.song.data[o + I_SHAPE] &= 15;
+      if (app.clipSmp && !scc) {
+        const slot = app.song.sampleSlot(app.clipSmp);
+        if (slot > 0) {
+          if (!app.song.sampleLength(slot)) app.song.setSample(slot, app.clipSmp);
+          app.song.data[o + I_SHAPE] |= slot << 4;
+          notes.push(`its sample drum is sample ${slot}`);
+        } else notes.push('its sample drum is left out: no sample slot is free');
+      }
+    }
     if (scc) {
       for (let k = 0; k < STEPS; k++) app.song.data[o + I_STEPS + k * STEPSZ + 4] &= ~6;
       app.wave = app.song.stepByte(app.ins, 0, 3) & 31;    // the editor shows the pasted wave
     }
   });
-  showStatus(scc ? 'Pasted (the noise and envelope flags are left out on the SCC)' : 'Pasted');
+  if (scc) notes.push('the noise and envelope flags are left out on the SCC');
+  showStatus(notes.length ? `Pasted (${notes.join('; ')})` : 'Pasted');
 };
 
 registerView({ render, onLevels });

@@ -2,7 +2,7 @@
 import { Synth } from './synth.js';
 
 export const EXPORT_RATE = 44100;
-const MAX_SECONDS = 15 * 60;
+export const MAX_SECONDS = 15 * 60;      // longer songs are cut here, with a fade (memory)
 
 // Render the song from the start until it has looped `loops` times.
 // With fade, a few seconds of the loop are added while fading out.
@@ -20,25 +20,26 @@ export async function renderSong(songData, { hz = 60, loops = 1, fade = true, mi
   while (total < sr * MAX_SECONDS) {
     const buf = new Float32Array(chunk), bufR = stereo ? new Float32Array(chunk) : null;
     synth.process(buf, chunk, bufR);
-    if (synth.wrapped && fadeAt < 0) {
-      synth.wrapped = false;
-      if (++wraps >= loops) fadeAt = total + synth.wrapAt;
-    }
+    // each time round (a short loop can go round several times in one chunk)
+    for (const at of synth.wrapList) if (fadeAt < 0 && ++wraps >= loops) fadeAt = total + at;
     parts.push(buf);
     if (bufR) partsR.push(bufR);
     total += chunk;
     if (fadeAt >= 0 && total >= fadeAt + (fade ? fadeLen : 0)) break;
     if (onProgress && parts.length % 64 === 0) { onProgress(0.5 * Math.min(1, total / (sr * 180))); await tick(); }
   }
-  const len = fadeAt < 0 ? total : fadeAt + (fade ? fadeLen : 0);
+  // a song too long to render: cut at the limit, fading out before it
+  const cut = fadeAt < 0;
+  if (cut) fadeAt = Math.max(0, total - fadeLen);
+  const len = fade || cut ? Math.min(total, fadeAt + fadeLen) : fadeAt;
   const join = (list) => {
     const out = new Float32Array(len);
     let o = 0;
     for (const p of list) { out.set(p.subarray(0, Math.min(p.length, len - o)), o); o += p.length; if (o >= len) break; }
-    if (fade && fadeAt >= 0) for (let i = fadeAt; i < len; i++) out[i] *= (len - i) / fadeLen;
+    if (fade || cut) for (let i = fadeAt; i < len; i++) out[i] *= (len - i) / fadeLen;
     return out;
   };
-  return { left: join(parts), right: stereo ? join(partsR) : null };
+  return { left: join(parts), right: stereo ? join(partsR) : null, cut };
 }
 
 export function toWav({ left, right }, sr = EXPORT_RATE) {

@@ -1,6 +1,6 @@
 // AudioWorklet: plays the song live and reports the position to the page.
 import { Synth } from './synth.js';
-import { TOTAL, SMPBASE, SMPDATA } from './mtk.js';
+import { TOTAL, SMPBASE, SMPDATA, S_INSTR, SCCIBASE, INSSZ } from './mtk.js';
 
 class MsxTrackProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -17,7 +17,11 @@ class MsxTrackProcessor extends AudioWorkletProcessor {
         this.port.postMessage({
           type: 'levels',
           playing: e.playing,
-          ch: [...e.ch, ...e.scc].map((c) => ({ vol: c.active ? c.ovol : 0, ins: c.ins, step: c.step, active: c.active })),
+          ch: [...e.ch, ...e.scc].map((c, v) => ({
+            vol: c.active ? c.ovol : 0, ins: c.ins, step: c.step, active: c.active,
+            // the instrument whose step it is (along a chain: not the first one)
+            cur: Math.round((c.insOff - (v < 3 ? S_INSTR : SCCIBASE)) / INSSZ),
+          })),
           sfx: e.sfxOn ? { ch: e.sfxChan, vol: e.sfxCh.ovol, left: e.sfxTime } : null,
         });
       }
@@ -38,7 +42,14 @@ class MsxTrackProcessor extends AudioWorkletProcessor {
         e.data.set(m.bytes, 160);
         e.previewSmp = m.sample ? 1 : 0;      // its own sample drum: in the spare sample slot 0
         if (m.sample) { e.data[SMPBASE] = m.slen & 255; e.data[SMPBASE + 1] = m.slen >> 8; e.data.set(m.sample, SMPDATA); }
-        e.setInstr(e.ch[m.ch], 0); e.jam(m.ch, m.note, 0, 0, 0, m.cut); break;
+        {
+          const c = e.ch[m.ch];
+          if (!c.preview) { c.pvIns = c.ins; c.pvOff = c.insOff; }   // the song's instrument, for later
+          c.preview = 0;
+          e.setInstr(c, 0); e.jam(m.ch, m.note, 0, 0, 0, m.cut);
+          c.preview = 1;
+        }
+        break;
       case 'sfx': e.sfx(m.ins, m.note, m.ch); break;          // like the game replayer's mtk_sfx
       case 'sfxstop': e.sfxStop(); break;
       case 'jamoff': if (!e.playing) e.voice(m.ch).active = 0; break;

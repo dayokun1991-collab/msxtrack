@@ -638,8 +638,14 @@ mtk_sfx_tick:
         ld a,(mtk_SFX_ON)
         or a
         ret z
+        ld hl,(mtk_PL_INSTR)    ; a chain goes on in the effects' own
+        push hl                 ; instruments (another file: mtk_sfx_bank)
+        ld hl,(mtk_SFX_INSTR)
+        ld (mtk_PL_INSTR),hl
         ld ix,mtk_SFXCH
         call mtk_chan_tick
+        pop hl
+        ld (mtk_PL_INSTR),hl
         ld a,(mtk_SFX_CHAN)     ; the effect replaces the music on its channel
         ld hl,mtk_CHAN0+mtk_C_OPL
         ld de,mtk_CHSIZE
@@ -814,6 +820,10 @@ mtk_sx_clr:
         ; length in frames: steps * speed, added up along a chain of
         ; instruments; 0 (until stopped) if the last one loops, or the chain
         ; goes round (more than 16 instruments)
+        ld de,(mtk_PL_INSTR)    ; the chain is in the effects' instruments
+        push de
+        ld de,(mtk_SFX_INSTR)
+        ld (mtk_PL_INSTR),de
         ld bc,0
         ld a,17
 mtk_sx_walk:
@@ -859,6 +869,8 @@ mtk_sx_last:
 mtk_sx_endless:
         ld bc,0
 mtk_sx_time:
+        pop de
+        ld (mtk_PL_INSTR),de
         ld (mtk_SFX_TIME),bc
         pop bc
         ld a,c

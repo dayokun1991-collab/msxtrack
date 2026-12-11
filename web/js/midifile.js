@@ -23,7 +23,7 @@ export function parseMidi(buf) {
   if (div & 0x8000) throw new Error('This MIDI file uses SMPTE time, which is not supported');
   let o = 8 + u32(4);
   const notes = [], names = [], tempos = [];
-  let truncated = false;
+  let truncated = false, endTick = 0;
   // a track name: UTF-8 if it is valid UTF-8, else Latin-1; no control characters
   const text = (o2, n) => {
     const raw = b.subarray(o2, Math.min(o2 + n, b.length));
@@ -69,6 +69,7 @@ export function parseMidi(buf) {
       }
     }
     for (const list of open.values()) for (const n of list) { n.end = tick; notes.push(n); }
+    endTick = Math.max(endTick, tick);    // where the track ends (after its last note too)
     o = end;
     t++;
   }
@@ -86,7 +87,7 @@ export function parseMidi(buf) {
   for (const x of tempos) { if (tl.length && tl[tl.length - 1].tick === x.tick) tl.pop(); tl.push(x); }
   const tempo = tl.length && tl[0].tick === 0 ? tl[0].tempo : 500000;
   if (!tl.length || tl[0].tick > 0) tl.unshift({ tick: 0, tempo });
-  return { ppq: div, tempo, tempos: tl, title: names[0] || '', notes, groups: [...g.values()], truncated };
+  return { ppq: div, tempo, tempos: tl, title: names[0] || '', notes, groups: [...g.values()], truncated, end: endTick };
 }
 
 // which voice each group goes to at first: the busiest tunes, then drums
@@ -160,6 +161,7 @@ export function midiToSong(midi, { voices, sounds, drums, base, hz = 60, rowsPer
   }
   let rows = 0;
   for (const l of lanes) for (const e of l) rows = Math.max(rows, e.drum ? e.row + 1 : e.end);
+  if (midi.end) rows = Math.max(rows, Math.round(midi.end / tpr));   // the file's own end (silence too)
   for (const r of speedAt.keys()) if (r >= rows) speedAt.delete(r);
   // with tempo changes, row 0 sets the first speed again, so the song loops at it
   if (speedAt.size && !speedAt.has(0)) speedAt.set(0, song.speed);
@@ -186,6 +188,12 @@ export function midiToSong(midi, { voices, sounds, drums, base, hz = 60, rowsPer
   for (const [r, sp] of speedAt) {
     if (r >= cells[0].length) continue;
     cells[0][r] = { ...(cells[0][r] || { note: 0, ins: 0, vol: null }), fx: 0xf, param: sp };
+  }
+  // the song ends where the file does, not at the end of its last pattern:
+  // a D00 on the last row goes round to the start
+  if (rows % 64) {
+    const v = [0, 1, 2].find((k) => !cells[k][rows - 1] || cells[k][rows - 1].fx == null);
+    if (v != null) cells[v][rows - 1] = { ...(cells[v][rows - 1] || { note: 0, ins: 0, vol: null }), fx: 0xd, param: 0 };
   }
   // patterns, the same ones shared
   const seen = new Map();
@@ -222,47 +230,61 @@ export function songToMidi(song, { hz = 60, rowsPerBeat = 4 } = {}) {
   // a groove plays at its average speed, until an Fxx
   let tick = 0, speed = song.rowTicks;
   tempos.push({ tick: 0, speed });
-  const NV = song.usesScc() ? 8 : 3;   // the SCC voices D-H too, when the song has them
-  const playing = new Array(NV).fill(null);   // per voice: { key, note }
+  const scc = song.usesScc(), NV = scc ? 8 : 3;   // the SCC voices D-H too, when the song has them
+  const playing = new Array(NV).fill(null);   // per voice: { key, note, at }
   const insNow = new Array(NV).fill(0);
   const add = (key, ev) => { if (!events.has(key)) events.set(key, []); events.get(key).push(ev); };
-  const stopVoice = (v) => {
+  const stopVoice = (v, at = tick) => {
     const p = playing[v];
-    if (p) { add(p.key, { tick, on: false, note: p.note, vel: 0 }); playing[v] = null; }
+    if (!p) return;
+    if (at <= p.at) events.get(p.key).pop();          // cut before it sounded: no note at all
+    else add(p.key, { tick: at, on: false, note: p.note, vel: 0 });
+    playing[v] = null;
   };
+  // a frame of the row as MIDI ticks (Cxx cuts and 9xx delays are in frames)
+  const ticksOf = (frames) => Math.round((frames / speed) * tpr);
   // follow the song as the player does (Dxx starts the next position at its
-  // row, Bxx jumps), once: until it ends or comes back to where it was
-  const seen = new Set();
+  // row, Bxx jumps), once: until it goes past the end or jumps back
   let pos = 0, start = 0;
-  while (pos < song.length && !seen.has(`${pos}:${start}`)) {
-    seen.add(`${pos}:${start}`);
+  for (let guard = 0; guard < 256 && pos < song.length; guard++) {
     const pat = song.order(pos);
     let jump = -1, brk = -1;
     for (let r = start; r < song.patlen; r++) {
+      // the row's speed, jump and break, in the order the player applies them
+      for (const f of song.rowEffects(pat, r, scc)) {
+        if (f.fx === 0xf && f.param) { speed = f.param; tempos.push({ tick, speed }); }
+        else if (f.fx === 0xd) brk = f.param;
+        else if (f.fx === 0xb) jump = f.param;
+      }
       for (let v = 0; v < NV; v++) {
-        const c = song.getCell(pat, r, v), c2 = song.getFx2(pat, r, v);
+        const c = song.getCell(pat, r, v), fx = [c, song.getFx2(pat, r, v)];
+        const dly = fx.find((f) => f.fx === 9 && f.param), cut = fx.find((f) => f.fx === 0xc);
         if (c.ins) insNow[v] = c.ins;
-        for (const f of [c, c2]) {
-          if (f.fx === 0xf && f.param) { speed = f.param; tempos.push({ tick, speed }); }
-          if (f.fx === 0xd) brk = f.param;
-          if (f.fx === 0xb) jump = f.param;
-        }
         if (c.note === NOTE_OFF) stopVoice(v);
-        else if (c.note) {
-          stopVoice(v);
+        else if (c.note && !(dly && dly.param >= speed)) {   // (a delay as long as the row: never played)
+          const at = tick + (dly ? ticksOf(dly.param) : 0);
           const key = `${v}:${insNow[v]}`, note = clamp(toMidiNote(c.note), 0, 127);
+          const p = playing[v];
+          // the same key going on in another track (which can share its
+          // channel): the old one ends a tick early, so a player that merges
+          // the tracks does not end the new one with it
+          stopVoice(v, p && p.key !== key && p.note === note ? Math.max(p.at + 1, at - 1) : at);
           const vel = c.vol != null ? Math.max(1, Math.round((c.vol / 15) * 127)) : 100;
-          add(key, { tick, on: true, note, vel });
-          playing[v] = { key, note };
+          add(key, { tick: at, on: true, note, vel });
+          playing[v] = { key, note, at };
         }
+        if (cut && cut.param < speed) stopVoice(v, tick + ticksOf(cut.param));   // Cxx: cut in the row
       }
       tick += tpr;
       if (jump >= 0 || brk >= 0) break;
     }
     start = brk >= 0 && brk < song.patlen ? brk : 0;
-    pos = jump >= 0 ? jump : pos + 1;
+    const next = jump >= 0 ? jump : pos + 1;
+    if (next >= song.length || next <= pos) break;
+    pos = next;
   }
   for (let v = 0; v < NV; v++) stopVoice(v);
+  const songEnd = tick;
 
   const vlq = (n) => { const out = [n & 127]; while ((n >>= 7)) out.unshift((n & 127) | 128); return out; };
   const text = (s) => Array.from(s, (ch) => ch.charCodeAt(0) & 127);
@@ -270,7 +292,7 @@ export function songToMidi(song, { hz = 60, rowsPerBeat = 4 } = {}) {
     const out = [];
     let t = 0;
     for (const e of list) { out.push(...vlq(e.tick - t), ...e.bytes); t = e.tick; }
-    out.push(0, 0xff, 0x2f, 0);
+    out.push(...vlq(Math.max(0, songEnd - t)), 0xff, 0x2f, 0);   // every track lasts the whole song
     return [0x4d, 0x54, 0x72, 0x6b, (out.length >>> 24) & 255, (out.length >> 16) & 255, (out.length >> 8) & 255, out.length & 255, ...out];
   };
   const tracks = [];
@@ -281,10 +303,14 @@ export function songToMidi(song, { hz = 60, rowsPerBeat = 4 } = {}) {
   });
   t0.unshift({ tick: 0, bytes: [0xff, 0x03, ...vlq(song.name.length), ...text(song.name)] });
   tracks.push(track(t0));
-  const keys = [...events.keys()].sort();
+  const keys = [...events.keys()].filter((k) => events.get(k).length).sort();
+  // a channel for each track; with more tracks than channels, the channel of
+  // the track's voice (a voice plays one note at a time, so they never overlap)
+  const own = keys.length <= 15;
   let ch = 0;
   for (const key of keys) {
     const [v, i] = key.split(':').map(Number);
+    if (!own) ch = v;
     const nm = `${'ABCDEFGH'[v]} ${song.insName(i) || `INS ${i & 15}`}`;
     const list = [{ tick: 0, bytes: [0xff, 0x03, ...vlq(nm.length), ...text(nm)] }];
     for (const e of events.get(key)) list.push({ tick: e.tick, bytes: [(e.on ? 0x90 : 0x80) | ch, e.note, e.on ? e.vel : 64] });
