@@ -390,6 +390,37 @@ It (`ui_full.cjs`) ends with a seeded run of 400 random actions that checks the 
 valid and that undo gets back to the start
 (`node test/web/ui_full.cjs <url> <seed>` to try another seed).
 
+### Desktop version (`desktop/`)
+
+The Studio also runs as a desktop program for Windows, macOS and Linux:
+the same page in an [Electron](https://www.electronjs.org/) window, with
+
+* native **Open**, **Save**, **Save As** and **Export** dialogs; Save
+  (Ctrl+S) writes back into the song's own file, and the window title shows
+  the file with a • while it has unsaved changes
+* a **File / Edit / View / Help** menu
+* "Save the changes?" when you close the window with unsaved changes
+* `.mtk` files opening in it from the file manager (one window: a second
+  file goes to the running one)
+* sound, MIDI keyboards and the autosave as in Chrome
+
+The page reaches the computer only through `desktop/preload.cjs`: it can
+read and write only files you picked in a dialog or opened from outside.
+
+```sh
+cd desktop
+npm install                 # Electron and electron-builder (development only)
+npm start                   # run it from the repository (uses ../web)
+npm run dist                # installers in desktop/dist: NSIS (Windows), DMG (macOS), AppImage (Linux)
+npm run dist:dir            # just the unpacked program, e.g. for a Steam depot
+xvfb-run -a npm test        # drives the app with Playwright (needs the "playwright" package)
+```
+
+Build each system's installer on that system (or in CI). A macOS build
+for other people needs signing and notarizing with an Apple developer
+account, and a Windows one should be signed to avoid SmartScreen warnings.
+There is no app icon yet (Electron's default is used).
+
 ## Using songs in games: the MTKPLAY replayer
 
 `replayer/mtkplay.asm` is a standalone replayer you can include in your own

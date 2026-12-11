@@ -10,7 +10,7 @@ import { openMidiImport, setMidiVoice, midiMessage } from './views/midi.js';
 import './views/sfx.js';
 import {
   app, $, hex, audio, registerView, renderAll, emit, edit, undoRedo, togglePlay, stop, play, jam, jamOff,
-  loadSong, fetchSong, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor, isSccIns, setVal,
+  loadSong, fetchSong, confirmDiscard, restoreSong, restoreUI, saveUI, saveNow, showStatus, patColor, isSccIns, setVal, updateTitle,
 } from './core.js';
 import './views/browser.js';
 import './views/playlist.js';
@@ -155,7 +155,7 @@ document.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey, k = e.key;
   const fkeys = { F5: () => $('v-playlist').click(), F6: () => setView('rack'), F7: () => setView('roll'), F8: () => setView('tracker'), F9: () => $('v-mixer').click() };
   if (fkeys[k]) { e.preventDefault(); fkeys[k](); return; }
-  if (mod && (k === 's' || k === 'S')) { e.preventDefault(); saveMTK(); return; }   // also from a text field
+  if (mod && (k === 's' || k === 'S')) { e.preventDefault(); saveMTK(e.shiftKey && !!desk); return; }   // also from a text field
   if (isTyping(e.target)) return;
   if ((e.target.tagName === 'BUTTON' || ['checkbox', 'radio'].includes(e.target.type)) && (k === 'Enter' || k === ' ')) return;
 
@@ -207,39 +207,72 @@ $('btn-new').onclick = async () => {
   if (!confirmDiscard()) return;
   try { loadSong(await fetchSong('new.mtk'), 'New song'); } catch (err) { showStatus(err.message); }
 };
-$('btn-open').onclick = () => { if (confirmDiscard()) $('file-open').click(); };
+// the desktop app (desktop/preload.cjs) gives native file dialogs; in a
+// browser this is undefined and the page uses downloads and <input type=file>
+const desk = window.msxdesk;
+
+// a song file (.mtk) or a MIDI file to import; path: where it is on disk (desktop)
+function openBytes(buf, name, path = null) {
+  try {
+    const head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+    if (String.fromCharCode(...head) === 'MThd') openMidiImport(buf, name);
+    else loadSong(Song.fromMTK(buf), `Opened ${name}`, null, { path });
+  } catch (err) { showStatus(err.message); }
+}
+async function openDialog() {
+  if (!confirmDiscard()) return;
+  if (!desk) { $('file-open').click(); return; }
+  const f = await desk.openFile();
+  if (f) openBytes(f.data, f.name, f.path);
+}
+$('btn-open').onclick = openDialog;
 $('file-open').onchange = async (e) => {
   const f = e.target.files[0];
   e.target.value = '';
   if (!f) return;
-  try {
-    const buf = await f.arrayBuffer();
-    const head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
-    if (String.fromCharCode(...head) === 'MThd') openMidiImport(buf, f.name);
-    else loadSong(Song.fromMTK(buf), `Opened ${f.name}`);
-  } catch (err) { showStatus(err.message); }
+  openBytes(await f.arrayBuffer(), f.name);
 };
 
 function fileBase() {
   return (app.song.name || 'song').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'song';
 }
 
-function download(blob, name) {
+// hand a file to the user: a Save dialog on the desktop (resolves to the path,
+// or null when cancelled), a download in a browser
+const FILTERS = {
+  mtk: 'MSXTRACK song', mid: 'MIDI file', vgm: 'VGM file', rom: 'MSX cartridge', wav: 'WAV audio', mp3: 'MP3 audio',
+};
+async function download(blob, name) {
+  if (desk) {
+    const ext = name.split('.').pop();
+    return desk.saveFile({ name, data: new Uint8Array(await blob.arrayBuffer()), filter: { name: FILTERS[ext] || ext, extensions: [ext] } });
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  return name;
 }
 
-function saveMTK() {
-  download(new Blob([app.song.toMTK({ sounds: app.scc || !sccIsDefault(app.song) })], { type: 'application/octet-stream' }), `${fileBase()}.mtk`);
+// Save: on the desktop, back into the file it came from (Save As asks where)
+async function saveMTK(as = false) {
+  const data = app.song.toMTK({ sounds: app.scc || !sccIsDefault(app.song) });
+  let where;
+  try {
+    if (desk && app.filePath && !as) where = await desk.writeFile(app.filePath, data);
+    else where = await download(new Blob([data], { type: 'application/octet-stream' }), `${fileBase()}.mtk`);
+  } catch (err) { showStatus(`Not saved: ${err.message}`); return false; }
+  if (!where) return false;                  // cancelled
+  if (desk) app.filePath = where;
   app.saved = true;
   saveNow();
-  showStatus('Saved as .MTK – it also loads on a real MSX');
+  updateTitle();
+  showStatus(desk ? `Saved ${where.split(/[\\/]/).pop()} – it also loads on a real MSX` : 'Saved as .MTK – it also loads on a real MSX');
+  return true;
 }
-$('btn-save').onclick = saveMTK;
+$('btn-save').onclick = () => saveMTK();
 
 const dlgExport = $('dlg-export');
 const EXP_ABOUT = {
@@ -259,22 +292,22 @@ function expFormat() {
 dlgExport.querySelector('.fmts').addEventListener('change', expFormat);
 $('btn-export').onclick = () => { $('exp-msg').textContent = ''; $('exp-progress').hidden = true; expFormat(); dlgExport.showModal(); };
 
-function exportMidi() {
+async function exportMidi() {
   const mid = songToMidi(app.song, { hz: app.hz });
-  download(new Blob([mid], { type: 'audio/midi' }), `${fileBase()}.mid`);
+  if (!await download(new Blob([mid], { type: 'audio/midi' }), `${fileBase()}.mid`)) return;
   $('exp-msg').textContent = `Done: ${(mid.length / 1024).toFixed(1)} KB.`;
 }
 
-function exportVgm() {
+async function exportVgm() {
   const { vgm, seconds, loopSeconds } = makeVgm(app.song.data, { hz: app.hz, title: app.song.name, date: new Date().toISOString().slice(0, 10) });
-  download(new Blob([vgm], { type: 'application/octet-stream' }), `${fileBase()}.vgm`);
+  if (!await download(new Blob([vgm], { type: 'application/octet-stream' }), `${fileBase()}.vgm`)) return;
   const t = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
   $('exp-msg').textContent = `Done: ${t(seconds)} (loop ${t(loopSeconds)}), ${(vgm.length / 1024).toFixed(0)} KB.`;
 }
 
 async function exportRom() {
   const { rom, patterns, size } = makeRom(await loadTemplate(), app.song);
-  download(new Blob([rom], { type: 'application/octet-stream' }), `${fileBase()}.rom`);
+  if (!await download(new Blob([rom], { type: 'application/octet-stream' }), `${fileBase()}.rom`)) return;
   $('exp-msg').textContent = `Done: a ${size / 1024}KB cartridge with ${patterns} pattern${patterns > 1 ? 's' : ''}.`;
 }
 $('exp-go').addEventListener('click', async (e) => {
@@ -282,7 +315,7 @@ $('exp-go').addEventListener('click', async (e) => {
   const fmt = expFormat();
   const prog = $('exp-progress'), btn = $('exp-go');
   if (fmt === 'rom' || fmt === 'vgm' || fmt === 'mid') {
-    try { if (fmt === 'rom') await exportRom(); else if (fmt === 'vgm') exportVgm(); else exportMidi(); } catch (err) { $('exp-msg').textContent = `Export failed: ${err.message}`; }
+    try { if (fmt === 'rom') await exportRom(); else if (fmt === 'vgm') await exportVgm(); else await exportMidi(); } catch (err) { $('exp-msg').textContent = `Export failed: ${err.message}`; }
     return;
   }
   btn.disabled = true;
@@ -304,7 +337,7 @@ $('exp-go').addEventListener('click', async (e) => {
     } else blob = toWav(audioData);
     prog.value = 1;
     const secs = audioData.left.length / 44100;
-    download(blob, `${fileBase()}.${fmt}`);
+    if (!await download(blob, `${fileBase()}.${fmt}`)) { $('exp-msg').textContent = 'Not saved.'; return; }
     const rs = Math.round(secs);
     $('exp-msg').textContent = `Done: ${Math.floor(rs / 60)}:${String(rs % 60).padStart(2, '0')}, ${audioData.right ? 'stereo' : 'mono'}, ${(blob.size / 1024).toFixed(0)} KB.`
       + (audioData.cut ? ` The song is longer than ${MAX_SECONDS / 60} minutes: it was cut there, with a fade.` : '');
@@ -319,6 +352,38 @@ $('btn-help').onclick = () => $('dlg-help').showModal();
 $('help-fx').innerHTML = `<tr><th colspan="2">Effects (tracker)</th></tr>${FX.map(([c, n, d]) => `<tr><th>${c}</th><td><b>${n}</b> – ${d}${c === '8xx' ? '. On the SCC voices D–G: waveform xx (H always uses G\'s waveform)' : ''}</td></tr>`).join('')}`;
 
 window.addEventListener('beforeunload', () => { saveUI(); saveNow(); });
+
+// ---- the desktop app's menu, files opened from outside, and closing ----
+if (desk) {
+  document.documentElement.classList.add('desktop');
+  const MENU = {
+    new: () => $('btn-new').click(),
+    open: openDialog,
+    save: () => saveMTK(),
+    saveAs: () => saveMTK(true),
+    export: () => $('btn-export').click(),
+    // in a text field: the field's own undo
+    undo: () => (isTyping(document.activeElement) ? document.execCommand('undo') : undoRedo(false)),
+    redo: () => (isTyping(document.activeElement) ? document.execCommand('redo') : undoRedo(true)),
+    help: () => $('btn-help').click(),
+  };
+  desk.onMenu((cmd) => MENU[cmd]?.());
+  // a song double-clicked in the file manager, or dropped on the app's icon
+  desk.onOpenPath(async (path) => {
+    if (!confirmDiscard()) return;
+    try { const f = await desk.readFile(path); openBytes(f.data, f.name, f.path); } catch (err) { showStatus(err.message); }
+  });
+  // closing the window: offer to save first
+  desk.onCloseRequest(async () => {
+    saveUI(); saveNow();
+    if (!app.saved) {
+      const r = await desk.askSave(app.filePath ? app.filePath.split(/[\\/]/).pop() : (app.song.name.trim() || 'the song'));
+      if (r === 'cancel') return;
+      if (r === 'save' && !await saveMTK()) return;
+    }
+    desk.close();
+  });
+}
 
 // ---------------------------------------------------------------------------
 // start: the song and windows from last time, or the demo
@@ -339,8 +404,10 @@ window.addEventListener('beforeunload', () => { saveUI(); saveNow(); });
   if (restored) { song = restored.song; saved = restored.saved; rack = ui?.rack?.length ? ui.rack : null; } else {
     try { song = await fetchSong('demo.mtk'); } catch { song = new Song(); }
   }
-  loadSong(song, null, rack, restored ? { scc: app.scc } : {});
+  loadSong(song, null, rack, restored ? { scc: app.scc, path: restored.path } : {});
   app.saved = saved;
+  updateTitle();
+  desk?.ready();                        // now it can take files opened from outside
   setMode(app.mode);
   setView(ui?.view && ['rack', 'roll', 'tracker'].includes(ui.view) ? ui.view : 'rack');
   setInsUi(ui?.insUi);

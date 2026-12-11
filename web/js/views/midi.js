@@ -3,7 +3,7 @@
 import { NOTE_OFF, SCCINS, Song, clamp } from '../mtk.js';
 import { sccDefaults } from '../sccdefaults.js';
 import { parseMidi, midiToSong, defaultVoices, fromMidiNote } from '../midifile.js';
-import { app, $, hex, edit, jam, jamOff, loadSong, showStatus, esc } from '../core.js';
+import { app, $, hex, edit, jam, jamOff, loadSong, showStatus, esc, updateTitle } from '../core.js';
 import { enterNote } from './tracker.js';
 
 // ---------------------------------------------------------------------------
@@ -167,5 +167,6 @@ $('mi-go').addEventListener('click', (e) => {
   if (parsed.truncated) parts.push('the file was cut short');
   loadSong(song, parts.join('; ').trim());
   app.saved = false;
+  updateTitle();
 });
 

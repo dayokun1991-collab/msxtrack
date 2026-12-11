@@ -196,6 +196,7 @@ let changedTimer = 0;
 export function songChanged() {
   audio.send({ type: 'song', data: app.song.data });
   app.saved = false;
+  updateTitle();
   autosave();
   // views that sum up the song (its length) catch up once the edits pause
   clearTimeout(changedTimer);
@@ -248,6 +249,7 @@ export function loadSong(song, label, rack = null, opts = {}) {
   app.ord = 0; app.row = 0;
   app.pat = song.order(0);
   app.saved = true;
+  app.filePath = opts.path || null;          // desktop: the .MTK file it came from (Save writes there)
   app.rack = rack || deriveRack(song);
   // the SCC voices are shown for a song that has SCC notes or sounds; scc:
   // keep them on (a restored song), with starting sounds if it has none
@@ -258,7 +260,15 @@ export function loadSong(song, label, rack = null, opts = {}) {
   autosave();
   saveUI();
   renderAll();
+  updateTitle();
   if (label) showStatus(label);
+}
+
+// the window title: the song (or its file), with a • while it has unsaved changes
+export function updateTitle() {
+  const file = app.filePath ? app.filePath.split(/[\\/]/).pop() : '';
+  const name = file || app.song.name.trim() || 'Untitled';
+  document.title = `${app.saved ? '' : '• '}${name} – MSXTRACK Studio`;
 }
 
 export async function fetchSong(name) {
@@ -331,7 +341,7 @@ export function saveNow() {
     const b = app.song.toMTK({ sounds: app.scc || !sccIsDefault(app.song) });   // SCC off: starting sounds go, your own stay
     let s = '';
     for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
-    localStorage.setItem(STORE_KEY, JSON.stringify({ mtk: btoa(s), saved: app.saved }));
+    localStorage.setItem(STORE_KEY, JSON.stringify({ mtk: btoa(s), saved: app.saved, path: app.filePath || null }));
   } catch { /* storage unavailable: nothing to do */ }
 }
 
@@ -342,7 +352,7 @@ export function restoreSong() {
     const bin = atob(j.mtk);
     const b = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
-    return { song: Song.fromMTK(b), saved: !!j.saved };
+    return { song: Song.fromMTK(b), saved: !!j.saved, path: typeof j.path === 'string' ? j.path : null };
   } catch { return null; }
 }
 

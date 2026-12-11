@@ -1,0 +1,31 @@
+{
+  "name": "msxtrack-studio",
+  "productName": "MSXTRACK Studio",
+  "version": "0.1.0",
+  "description": "MSXTRACK Studio: a music tracker for the MSX sound chips (AY-3-8910 PSG and Konami SCC)",
+  "main": "main.cjs",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node test.cjs",
+    "dist": "node copy-web.cjs && electron-builder",
+    "dist:dir": "node copy-web.cjs && electron-builder --dir"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "com.msxtrack.studio",
+    "productName": "MSXTRACK Studio",
+    "directories": { "output": "dist" },
+    "files": ["main.cjs", "preload.cjs", "web/**/*", "package.json"],
+    "fileAssociations": [
+      { "ext": "mtk", "name": "MSXTRACK song", "description": "MSXTRACK song", "role": "Editor" }
+    ],
+    "win": { "target": ["nsis", "dir"] },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true },
+    "mac": { "target": ["dmg"], "category": "public.app-category.music" },
+    "linux": { "target": ["AppImage", "dir"], "category": "AudioVideo" }
+  }
+}
